@@ -1,0 +1,20 @@
+# Generation assumptions for the dark / spark spread screens.
+#
+# Also user-maintained: power, gas and carbon prices have no connector in
+# this build, so the marks below are what the spread screens use until
+# you update them or wire a feed.
+
+meta:
+  as_of: 2026-08-24
+  source: manual
+
+efficiency:
+  coal_plant: 0.38           # European hard-coal benchmark
+  gas_ccgt: 0.4913           # EEX benchmark CCGT efficiency
+  lignite_plant: 0.35
+
+marks:
+  power_de_eur_mwh: 85.00    # German baseload
+  gas_ttf_eur_mwh: 32.00     # TTF, already thermal MWh
+  carbon_eua_eur_t: 72.00    # EUA December
+  usd_eur: 0.92              # multiply USD prices by this to get EUR

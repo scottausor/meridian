@@ -1,0 +1,53 @@
+# Freight matrix for the NETBACK / ARB screens.
+#
+# This file is yours to maintain. No free feed publishes Baltic route
+# rates, so the terminal treats these as marks you update from broker
+# circulars or your own fixtures. `meta.as_of` is displayed next to every
+# netback so a stale rate is visible rather than silent.
+#
+# Rates are USD per metric tonne, all-in, for the stated vessel class.
+
+meta:
+  as_of: 2026-08-24
+  source: manual - update from broker reports
+  currency: USD
+  unit: MT
+
+vessels:
+  capesize:
+    dwt: 180000
+    note: Best economics on ARA and South China, draft-restricted in India
+  panamax:
+    dwt: 75000
+    note: Workhorse for South Africa to India and Australia to China
+  supramax:
+    dwt: 58000
+    note: Geared, used for draft-restricted West Coast India berths
+
+# Which index prices coal loaded at (FOB) or delivered to (CIF) each port.
+ports:
+  Richards Bay:   {region: South Africa,     index: API4, basis: FOB, cv_kcal_nar: 6000}
+  Newcastle:      {region: Australia,        index: NEWC, basis: FOB, cv_kcal_nar: 6000}
+  Bolivar:        {region: Colombia,         index: null, basis: FOB, cv_kcal_nar: 6000}
+  ARA:            {region: Northwest Europe, index: API2, basis: CIF, cv_kcal_nar: 6000}
+  Mundra:         {region: India West Coast, index: null, basis: CFR, cv_kcal_nar: 6000}
+  South China:    {region: South China,      index: null, basis: CFR, cv_kcal_nar: 6000}
+
+routes:
+  - {origin: Richards Bay, destination: ARA,         vessel: capesize, rate: 13.50}
+  - {origin: Richards Bay, destination: ARA,         vessel: panamax,  rate: 15.25}
+  - {origin: Richards Bay, destination: Mundra,      vessel: panamax,  rate: 12.00}
+  - {origin: Richards Bay, destination: Mundra,      vessel: supramax, rate: 13.25}
+  - {origin: Richards Bay, destination: South China, vessel: capesize, rate: 17.00}
+  - {origin: Richards Bay, destination: South China, vessel: panamax,  rate: 19.50}
+  - {origin: Newcastle,    destination: South China, vessel: panamax,  rate: 11.00}
+  - {origin: Newcastle,    destination: Mundra,      vessel: panamax,  rate: 15.50}
+  - {origin: Newcastle,    destination: ARA,         vessel: capesize, rate: 24.00}
+  - {origin: Bolivar,      destination: ARA,         vessel: panamax,  rate: 13.00}
+  - {origin: Bolivar,      destination: Mundra,      vessel: panamax,  rate: 19.00}
+  - {origin: Bolivar,      destination: South China, vessel: capesize, rate: 21.50}
+
+# Costs applied on top of freight when building a delivered price.
+costs:
+  insurance_pct: 0.10        # percent of cargo value
+  discharge_usd_t: 0.00      # set per destination if your terms include it

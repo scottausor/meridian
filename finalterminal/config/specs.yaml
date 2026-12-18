@@ -1,0 +1,46 @@
+# Contract specifications for the DES / PHYS screens.
+#
+# IMPORTANT: these are working defaults, not exchange-confirmed values.
+# Every entry is flagged `verified: false` until you check it against the
+# ICE contract page and flip the flag - the terminal displays unverified
+# specs with a marker so they are never mistaken for confirmed data.
+
+contracts:
+  API4:
+    exchange: ICE
+    contract_code: AFR
+    description: Richards Bay Coal Futures (API4), FOB South Africa
+    lot_size: 1000
+    lot_unit: MT
+    currency: USD
+    tick_size: 0.05
+    settlement: Cash settled against the monthly average API4 index
+    listing: Monthly, out to roughly 6 years
+    cv_kcal_nar: 6000
+    verified: false
+
+  API2:
+    exchange: ICE
+    contract_code: ATW
+    description: Rotterdam Coal Futures (API2), CIF ARA
+    lot_size: 1000
+    lot_unit: MT
+    currency: USD
+    tick_size: 0.05
+    settlement: Cash settled against the monthly average API2 index
+    listing: Monthly, out to roughly 6 years
+    cv_kcal_nar: 6000
+    verified: false
+
+  NEWC:
+    exchange: ICE
+    contract_code: NCF
+    description: Newcastle Coal Futures, FOB Australia
+    lot_size: 1000
+    lot_unit: MT
+    currency: USD
+    tick_size: 0.05
+    settlement: Cash settled against the monthly average globalCOAL NEWC index
+    listing: Monthly, out to roughly 6 years
+    cv_kcal_nar: 6000
+    verified: false

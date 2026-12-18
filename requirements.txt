@@ -1,0 +1,85 @@
+# COMMODEX
+#
+# Verified against Python 3.14.3 on Windows.
+#
+# These live in a venv, not in a system interpreter: the Python 3.14 on
+# this machine is uv-managed and PEP 668 externally-managed, so pip
+# refuses to install into it. RunCommodex.bat looks for the venv at
+# %USERPROFILE%\.commodex\venv (and at a project-local .venv first).
+#
+# Two things about that location are deliberate:
+#
+#   * Outside the project folder, because the project is inside OneDrive
+#     and the venv is ~900 MB.
+#   * NOT under %LOCALAPPDATA%, because that path is redirected into a
+#     private per-app container for MSIX-packaged apps. A venv created
+#     there by such an app is invisible to Explorer and to a normal
+#     shell, so double-clicking the launcher would silently fall through
+#     to the system Python.
+#
+# Create it with the stdlib venv module rather than `uv venv`: uv writes
+# console-subsystem trampolines for both python.exe and pythonw.exe, so
+# the GUI would drag a console window behind it. The stdlib module copies
+# the real launchers, and its pythonw.exe is a true no-console binary.
+#
+#   "%APPDATA%\uv\python\cpython-3.14-windows-x86_64-none\python.exe" -m venv "%USERPROFILE%\.commodex\venv"
+#   "%USERPROFILE%\.commodex\venv\Scripts\python.exe" -m pip install -r requirements.txt
+
+# Desktop front-end (the default). The PySide6 wheel is cp310-abi3, so
+# it works on 3.14 via the stable ABI.
+PySide6>=6.7
+pyqtgraph>=0.13
+
+# Terminal front-end (`python -m commodex tui`)
+textual>=8.0
+rich>=13.0
+
+# Terminal charting. Pinned to 5.x deliberately: plotext 6.0.0 is a
+# ground-up rewrite (module-level `plot` became `figure.line`, the figure
+# became a singleton) with no settled documentation. Do not unpin without
+# porting commodex/ui/charts.py.
+plotext==5.3.2
+
+# Data layer
+duckdb>=1.0
+pandas>=2.2
+numpy>=1.26
+scipy>=1.11
+openpyxl>=3.1          # reads the historical forward-curve workbooks
+pyyaml>=6.0            # freight, power and contract-spec config
+
+# Connectors
+requests>=2.31
+beautifulsoup4>=4.12
+
+# --- equities -------------------------------------------------------------
+# Optional but strongly recommended. The equities section falls back to
+# Yahoo's unauthenticated v8/finance/chart endpoint using plain requests
+# when this is absent, which still gives prices and history but no
+# bid/offer and no fundamentals - those live behind the crumb-protected
+# quoteSummary endpoint that yfinance knows how to negotiate.
+yfinance>=0.2.40
+
+# --- legacy PyQt terminal -------------------------------------------------
+# The original app under ui/ and main.py is superseded by COMMODEX and is
+# left in place unmodified. To run it you also need:
+#   PyQt5
+#   matplotlib
+
+# Final Terminal additions
+pyarrow>=20            # the agent lake (Parquet)
+mcp>=1.0               # MCP server for Claude / agents
+openbb>=5.0            # amber pages: WEI ECO CMDTY BT CN (+ openbb-yfinance, -equity,
+openbb-yfinance        #   -economy, -index, -currency, -commodity, -fixedincome,
+openbb-equity          #   -cftc, -fred, -sec, -bls)
+openbb-economy
+openbb-index
+openbb-currency
+openbb-commodity
+openbb-fixedincome
+openbb-cftc
+openbb-fred
+openbb-sec
+openbb-bls
+ccxt                   # crypto on WEI
+python-dotenv          # keys.env

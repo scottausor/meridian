@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "final-terminal": {
+      "command": "C:\\Users\\scott\\.finalterminal\\venv\\Scripts\\python.exe",
+      "args": ["-m", "finalterminal", "mcp"],
+      "cwd": "C:\\Users\\scott\\OneDrive\\Documents\\Research\\Final Terminal"
+    }
+  }
+}

@@ -1,0 +1,96 @@
+# News feeds for the NEWS screen (F12) and `python -m finalterminal news`.
+#
+# Each feed is either
+#   url:    an RSS / Atom feed the publisher serves, or
+#   google: a Google News search - for publishers that serve no public
+#           feed (Reuters closed theirs in 2020) or block direct fetches
+#           (Argus, Montel, S&P Global, Caixin, ...). Headlines keep the
+#           publisher's own name as their source.
+#
+#   source:  the name shown in the Source column (defaults to the name)
+#   group:   wires / commodities / mining / shipping / regional / coal
+#   minutes: how often to fetch it (default 5; Google News searches 15,
+#            so a busy morning doesn't get the searches throttled)
+#   enabled: false to keep a feed listed but not fetched
+#
+# Links open in your browser, so paywalled articles (Bloomberg, FT, WSJ)
+# work with your own subscriptions. Checked from this machine 2026-09-29.
+# mining.mx was asked for but is a parked domain - no news site there.
+
+retention_days: 120
+# Headlines older than this when fetched are ignored: Google News searches
+# ignore their own "when:3d" now and then (a 2018 Argus page, a 2021
+# Mining Weekly one), and a first fetch would otherwise file them as news.
+max_age_days: 10
+
+feeds:
+  # --- wires and majors ------------------------------------------------------
+  - {name: Bloomberg Markets, source: Bloomberg, group: wires, url: "https://feeds.bloomberg.com/markets/news.rss"}
+  - {name: Bloomberg Economics, source: Bloomberg, group: wires, url: "https://feeds.bloomberg.com/economics/news.rss"}
+  - {name: Bloomberg Industries, source: Bloomberg, group: wires, url: "https://feeds.bloomberg.com/industries/news.rss"}
+  - {name: Bloomberg Politics, source: Bloomberg, group: wires, url: "https://feeds.bloomberg.com/politics/news.rss"}
+  - {name: Bloomberg Technology, source: Bloomberg, group: wires, enabled: false, url: "https://feeds.bloomberg.com/technology/news.rss"}
+  - {name: Reuters Commodities & Energy, source: Reuters, group: wires,
+     google: 'site:reuters.com (commodities OR oil OR LNG OR gas OR coal OR copper OR "iron ore" OR metals OR OPEC) when:2d'}
+  - {name: Reuters Markets & Economy, source: Reuters, group: wires,
+     google: 'site:reuters.com (markets OR economy OR "central bank" OR inflation OR tariffs) when:1d'}
+  - {name: FT Commodities, source: Financial Times, group: wires, url: "https://www.ft.com/commodities?format=rss"}
+  - {name: FT Energy, source: Financial Times, group: wires, url: "https://www.ft.com/companies/energy?format=rss"}
+  - {name: FT Mining, source: Financial Times, group: wires, url: "https://www.ft.com/companies/mining?format=rss"}
+  - {name: FT Markets, source: Financial Times, group: wires, url: "https://www.ft.com/markets?format=rss"}
+  - {name: FT Global Economy, source: Financial Times, group: wires, url: "https://www.ft.com/global-economy?format=rss"}
+  - {name: FT World, source: Financial Times, group: wires, url: "https://www.ft.com/world?format=rss"}
+  # WSJ's own feeds (feeds.a.dj.com) stopped updating in January 2025.
+  - {name: WSJ Markets & Economy, source: WSJ, group: wires,
+     google: 'site:wsj.com (markets OR economy OR stocks OR bonds OR Fed) when:2d'}
+  - {name: WSJ Commodities & Energy, source: WSJ, group: wires,
+     google: 'site:wsj.com (oil OR gas OR commodities OR mining OR copper OR gold OR energy) when:3d'}
+  - {name: CNBC Energy, source: CNBC, group: wires, url: "https://www.cnbc.com/id/19836768/device/rss/rss.html"}
+  - {name: CNBC World Economy, source: CNBC, group: wires, url: "https://www.cnbc.com/id/20910258/device/rss/rss.html"}
+  - {name: Nikkei Asia, group: wires, url: "https://asia.nikkei.com/rss/feed/nar"}
+  - {name: SCMP Business, source: SCMP, group: wires, url: "https://www.scmp.com/rss/92/feed"}
+  - {name: SCMP China Economy, source: SCMP, group: wires, url: "https://www.scmp.com/rss/318421/feed"}
+  - {name: MarketWatch, group: wires, enabled: false, url: "https://feeds.content.dowjones.io/public/rss/mw_topstories"}
+
+  # --- commodity and energy press --------------------------------------------
+  - {name: Argus Media, group: commodities, google: "site:argusmedia.com when:3d"}
+  - {name: S&P Global Commodity Insights, source: S&P Global, group: commodities,
+     google: '"S&P Global Commodity Insights" OR Platts when:3d'}
+  - {name: Montel News, group: commodities, google: "site:montelnews.com when:3d"}
+  - {name: Kpler, group: commodities, google: "site:kpler.com when:7d"}
+  - {name: Fastmarkets, group: commodities, google: "site:fastmarkets.com when:7d"}
+  - {name: OilPrice.com, group: commodities, url: "https://oilprice.com/rss/main"}
+  - {name: Rigzone, group: commodities, url: "https://www.rigzone.com/news/rss/rigzone_latest.aspx"}
+  - {name: Energy Voice, group: commodities, google: "site:energyvoice.com when:3d"}
+  - {name: EIA Today in Energy, source: EIA, group: commodities, minutes: 60, url: "https://www.eia.gov/rss/todayinenergy.xml"}
+  - {name: Economic Times Commodities, source: Economic Times, group: commodities,
+     url: "https://economictimes.indiatimes.com/markets/commodities/rssfeeds/1808152121.cms"}
+
+  # --- mining and metals ------------------------------------------------------
+  - {name: MINING.COM, group: mining, url: "https://www.mining.com/feed/"}
+  - {name: MINING.COM Coal, source: MINING.COM, group: coal, url: "https://www.mining.com/commodity/coal/feed/"}
+  - {name: Mining Weekly, group: mining, google: "site:miningweekly.com when:3d"}
+  - {name: Northern Miner, group: mining, url: "https://www.northernminer.com/feed/"}
+  - {name: Mining Technology, group: mining, url: "https://www.mining-technology.com/feed/"}
+  - {name: Australian Mining, group: mining, url: "https://www.australianmining.com.au/feed/"}
+  - {name: Kitco, group: mining, google: "site:kitco.com when:3d"}
+
+  # --- shipping and freight ---------------------------------------------------
+  - {name: Hellenic Shipping News, group: shipping, url: "https://www.hellenicshippingnews.com/feed/"}
+  - {name: Splash247, group: shipping, url: "https://splash247.com/feed/"}
+  - {name: Lloyd's List, group: shipping, google: "site:lloydslist.com when:3d"}
+  - {name: TradeWinds, group: shipping, google: "site:tradewindsnews.com when:3d"}
+
+  # --- regional: the coal hubs' home markets ---------------------------------
+  - {name: Moneyweb, group: regional, url: "https://www.moneyweb.co.za/feed/"}
+  - {name: BusinessLive, source: Business Day, group: regional, google: "site:businesslive.co.za when:3d"}
+  - {name: Engineering News, group: regional, google: "site:engineeringnews.co.za when:3d"}
+  - {name: Australian Financial Review, source: AFR, group: regional,
+     google: 'site:afr.com (coal OR mining OR LNG OR "iron ore" OR energy) when:3d'}
+  - {name: Caixin Global, source: Caixin, group: regional, google: "site:caixinglobal.com when:3d"}
+
+  # --- coal searches, across every publisher ---------------------------------
+  - {name: "Search: thermal coal", source: "", group: coal, google: '"thermal coal" OR "coal price" OR "coal prices" OR "coal market" when:3d'}
+  - {name: "Search: Richards Bay", source: "", group: coal, google: '"Richards Bay" (coal OR port OR RBCT OR Transnet) when:7d'}
+  - {name: "Search: Newcastle coal", source: "", group: coal, google: '"Newcastle coal" OR "Australian coal" OR "Queensland coal" when:7d'}
+  - {name: "Search: Indonesia & India coal", source: "", group: coal, google: '(Indonesia OR India) coal (imports OR exports OR prices) when:7d'}

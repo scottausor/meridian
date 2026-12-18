@@ -1,0 +1,30 @@
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- Secrets -------------------------------------------------------------------
+keys.env
+*.key
+agsi_key.txt
+
+# --- Data: never in Git ---------------------------------------------------------
+# Licensed or personal market data, and files rebuilt by the collector. They
+# stay on this computer and in OneDrive; Git holds the code only.
+/data/
+/lake/
+/historical data/
+/supply-demand/
+
+# Backups COMMODEX takes before repairs
+*.bak
+
+# --- Office, OneDrive, editors ------------------------------------------------
+~$*
+desktop.ini
+Thumbs.db
+.vscode/
+.idea/
+.claude/
+*.lnk
