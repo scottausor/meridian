@@ -731,20 +731,15 @@ the nearest real observation rather than the pixel under the cursor.
 ```
 RunCommodex.bat                          desktop app
 python -m commodex gui                   same
-python -m commodex tui                   terminal version
 python -m commodex status                what the store holds
 python -m commodex migrate               sync DuckDB to the Excel workbooks
 python -m commodex refresh               poll the boards once
-python -m commodex render "API4 CRV GO"  print one screen to stdout
 python -m commodex fund                  the gas-storage table
 python -m commodex fund import FILE.xlsx [--region DE]   the portal's export
 python -m commodex fund key              save the AGSI+ API key (prompted)
 python -m commodex fund sync [--full]    pull from the API now
 python -m commodex fund status           what is stored, last sync
 ```
-
-`render` needs no TTY, which makes it the quickest way to check a screen
-or pipe output somewhere else.
 
 > **One process at a time.** DuckDB permits a single read-write
 > connection, so command-line calls fail while the desktop app is open.

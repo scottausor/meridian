@@ -18,7 +18,7 @@ series are tickers (`KAUB`, `EUSTOR`, `DESTOR`, ...) that HIST and SEAS
 draw like prices.
 
 The store is `data/fundamentals.duckdb` (commodex.fundamentals), synced
-by FundSyncWorker: the gauges every hour (no key), storage every few
+by the background collector: the gauges every hour (no key), storage every few
 hours once an AGSI+ key is set.
 """
 from __future__ import annotations
@@ -31,13 +31,7 @@ from ..core.fundamentals import FUNDAMENTALS_BY_KEY, resolve_fundamental
 from ..fundamentals import storage_overview
 from ..fundamentals.gie import load_api_key
 from ..fundamentals.pegel import chart_marks
-from ..fundamentals.service import (
-    CombinedSync,
-    SyncResult,
-    levels_overview,
-    not_reporting_note,
-    sync_all,
-)
+from ..fundamentals.service import levels_overview, not_reporting_note
 from .charts import YearOverlayChart
 from .models import Column, FrameModel, make_table
 from .panels import Panel, _split
@@ -51,30 +45,6 @@ HOW_TO_FILL = (
 
 def _regions(n: int) -> str:
     return f"{n} region" + ("" if n == 1 else "s")
-
-
-class FundSyncWorker(QtCore.QObject):
-    """One fundamentals sync off the UI thread, through its own connection."""
-
-    finished = QtCore.Signal(object)
-
-    def __init__(self, store, force: bool = False, reimport: bool = False):
-        super().__init__()
-        self.store = store.thread_copy()      # taken on the UI thread
-        self.force = force
-        self.reimport = reimport
-
-    @QtCore.Slot()
-    def run(self) -> None:
-        try:
-            result = sync_all(self.store, force=self.force, reimport=self.reimport)
-        except Exception as exc:
-            failed = SyncResult(label="sync")
-            failed.failures["sync"] = f"{type(exc).__name__}: {exc}"
-            result = CombinedSync([failed])
-        finally:
-            self.store.close()
-        self.finished.emit(result)
 
 
 def _section(text: str) -> QtWidgets.QLabel:
@@ -203,10 +173,6 @@ class FundamentalsPanel(Panel):
         return table
 
     # --- state --------------------------------------------------------------------
-    def set_busy(self, busy: bool) -> None:
-        self.sync_button.setEnabled(not busy)
-        self.sync_button.setText("Syncing..." if busy else "Sync")
-
     def _info_text(self) -> str:
         if self.store is None:
             return self.error or "fundamentals database unavailable"

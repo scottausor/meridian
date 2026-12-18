@@ -68,17 +68,6 @@ except Exception as exc:
     check("read-only refuses writes", True, type(exc).__name__)
 store.close()
 
-# 4. thread_copy stays writable and leaves the parent open
-store = open_equity_store(TMP)
-copy = store.thread_copy()
-check("thread copy writes", copy.upsert_bars(pd.DataFrame({
-    "symbol": ["AAPL"], "date": pd.to_datetime(["2026-09-04"]),
-    "open": [1.0], "high": [1.0], "low": [1.0], "close": [1.0],
-    "adj_close": [1.0], "volume": [1.0]})) == 1)
-copy.close()
-check("parent survives the copy closing", store.count("equity_bars") == 4)
-store.close()
-
 cleanup()
 
 print(f"\n{len(PASS)} passed, {len(FAIL)} failed")

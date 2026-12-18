@@ -132,6 +132,11 @@ def news(text: str | None = None, topic: str | None = None, days: int = 7, limit
     if text:
         sql += " AND (title ILIKE ? OR summary ILIKE ?)"; params += [f"%{text}%"] * 2
     if topic:
-        sql += " AND topics ILIKE ?"; params.append(f"%{topic}%")
+        from .news.topics import TOPICS, topic_codes
+        codes = topic_codes(topic)          # stored as ",GAS,OIL,"
+        if not codes:
+            raise ValueError(f"no topic {topic!r}; use one of: " + ", ".join(t.label for t in TOPICS))
+        sql += " AND (" + " OR ".join(["topics LIKE ?"] * len(codes)) + ")"
+        params += [f"%,{c},%" for c in codes]
     return db.execute(sql + " ORDER BY coalesce(published_at, fetched_at) DESC LIMIT ?",
                       params + [limit]).df()

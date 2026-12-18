@@ -27,7 +27,6 @@ import duckdb
 from PySide6 import QtCore, QtWidgets
 
 from finalterminal.core.command import Command
-from finalterminal.data.store import Store
 from finalterminal.equities import provider, service
 from finalterminal.equities.store import EquityStore
 from finalterminal.fundamentals.store import FundamentalsStore
@@ -275,6 +274,51 @@ bar.set_refreshing(True)
 check("REFRESH lights while running", buttons["REFRESH"].active)
 bar.set_refreshing(False)
 check("and clears", not buttons["REFRESH"].active)
+
+print("\n=== a new publish ===")
+from finalterminal.desktop import lake_mode  # noqa: E402
+
+asked = []
+window._ask_collector = lambda what=None: asked.append(what)
+del window.refresh_current                    # the stand-in above
+window.show_equity_detail("NVDA"); window.refresh_current()
+window.goto("CRV"); window.refresh_current()
+check("Ctrl+R asks the collector - for the one stock on its own screen",
+      asked == [{"equity_symbol": "NVDA"}, None], str(asked))
+
+real_version, real_connections = lake_mode.lake.lake_version, lake_mode.connections
+lake_mode.lake.lake_version = lambda: 1.0
+watcher = window.lake_watcher = lake_mode.LakeWatcher(window)
+watcher.timer.stop()
+watcher.failed.connect(window._on_reload_failed)
+watcher.reloaded.connect(window._on_lake_reloaded)
+
+
+def reload_once():
+    watcher.check()
+    clock = QtCore.QElapsedTimer(); clock.start()
+    while watcher._busy and clock.elapsed() < 60000:
+        app.processEvents()
+    app.processEvents()
+
+
+def broken():
+    raise OSError("file in use")
+
+
+lake_mode.lake.lake_version = lambda: 2.0
+lake_mode.connections = broken
+reload_once()
+check("a reload that fails says so and is tried again",
+      "file in use" in window.last_status and watcher.version == 1.0, window.last_status)
+lake_mode.connections = real_connections
+window._show_collector = lambda: None
+window.coverage_label.setText("old")
+reload_once()
+check("the next one loads, and the banner's date moves with it",
+      watcher.version == 2.0 and "through" in window.coverage_label.text(), window.coverage_label.text())
+check("the screen on show is still CRV", screen() is window.panels["CRV"])
+lake_mode.lake.lake_version = real_version
 
 print("\n=== narrow windows ===")
 full = sum(b.sizeHint().width() for b in buttons.values())

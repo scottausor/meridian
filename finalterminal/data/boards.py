@@ -47,6 +47,11 @@ board read then only repeats Friday's close (Scott, 2026-10-03). The
 screens show Friday's session meanwhile - `market_day`. Monday 00:00 is
 also when CME's week starts (Sunday 18:00 New York).
 
+**Nothing on an exchange holiday.** A closed exchange settles nothing, so
+the day's open would repeat the last one: on Thanksgiving 2026 nineteen
+boards recorded the same curve on 26 and 27 November. Each board's own
+calendar (`core/holidays`) leaves such a day out, as the archive does.
+
 **A contract that expires overnight is not today's Spot.** On 2026-12-18
 JKM's board still listed the expired Jan'27 at 00:15, when the day was
 recorded, and dropped it at 02:00: Spot was a dead price and every tenor
@@ -70,6 +75,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from ..core.holidays import holiday
 from ..core.symbols import INSTRUMENTS, INSTRUMENTS_BY_KEY
 from . import curve_files
 from .connectors import QUOTE_CONNECTORS
@@ -300,6 +306,12 @@ def record_opens(store, instrument: str, scraped_at) -> OpenCapture:
         capture.reason = ("weekend" if local.weekday() >= 5 else
                           f"after {OPEN_WINDOW_END:%H:%M} - the boards may "
                           f"already show tomorrow's open")
+        return capture
+
+    closed = holiday(instrument, trade)
+    if closed:
+        # No settlement today: an open would only repeat the last one.
+        capture.reason = f"exchange closed - {closed}"
         return capture
 
     snapshot = store.sql(

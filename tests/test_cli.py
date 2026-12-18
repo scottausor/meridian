@@ -76,10 +76,7 @@ a = parser.parse_args(["eq"])
 check("bare eq parses", a.eq_action is None)
 
 # The commodity side of the parser must be untouched by the new group.
-a = parser.parse_args(["render", "API4 CRV GO", "--width", "120"])
-check("commodity render intact",
-      (a.action, a.command, a.width) == ("render", "API4 CRV GO", 120))
-for name in ("gui", "tui", "migrate", "status", "refresh"):
+for name in ("gui", "migrate", "status", "refresh"):
     check(f"commodity `{name}` intact",
           parser.parse_args([name]).action == name)
 

@@ -43,44 +43,6 @@ def _df(result) -> pd.DataFrame:
 
 
 # ── Prices ──────────────────────────────────────────────────────────────
-def history(symbol: str, years: float = 10) -> pd.DataFrame:
-    """Daily OHLCV, adjusted for splits and dividends, oldest first."""
-    start = date.today() - timedelta(days=int(365.25 * years) + 5)
-    df = _df(
-        obb().equity.price.historical(
-            symbol,
-            start_date=start.isoformat(),
-            provider="yfinance",
-            interval="1d",
-            adjustment="splits_and_dividends",
-        )
-    )
-    df.index = pd.to_datetime(df.index)
-    df = df[["open", "high", "low", "close", "volume"]].dropna(subset=["open", "close"])
-    return df.sort_index()
-
-
-def quotes(symbols: list[str]) -> dict[str, tuple[float, float]]:
-    """symbol -> (last, % change vs previous close), from two recent daily bars."""
-    out: dict[str, tuple[float, float]] = {}
-    start = (date.today() - timedelta(days=10)).isoformat()
-    df = _df(
-        obb().equity.price.historical(
-            ",".join(symbols), start_date=start, provider="yfinance", interval="1d"
-        )
-    )
-    if "symbol" not in df.columns:  # single symbol
-        df["symbol"] = symbols[0]
-    for sym, g in df.groupby("symbol"):
-        closes = g["close"].dropna()
-        if len(closes) >= 2:
-            last, prev = float(closes.iloc[-1]), float(closes.iloc[-2])
-            out[sym] = (last, (last / prev - 1) * 100)
-        elif len(closes) == 1:
-            out[sym] = (float(closes.iloc[-1]), float("nan"))
-    return out
-
-
 def fred_latest(series_ids: list[str]) -> dict[str, tuple[float, float, str]]:
     """series -> (latest, change vs prior obs, as-of date). Empty without a key."""
     if not config.FRED_API_KEY:
@@ -117,26 +79,6 @@ def crypto_quotes() -> tuple[str, dict[str, tuple[float, float]]]:
 
 
 # ── Commodities ─────────────────────────────────────────────────────────
-def performance(symbols: list[str]) -> dict[str, dict[str, float]]:
-    """symbol -> last price and 1D / 1W / 1M / YTD % changes (daily closes)."""
-    start = date(date.today().year - 1, 12, 15).isoformat()
-    df = _df(obb().equity.price.historical(",".join(symbols), start_date=start, provider="yfinance"))
-    if "symbol" not in df.columns:
-        df["symbol"] = symbols[0]
-    df.index = pd.to_datetime(df.index)
-    out = {}
-    for sym, g in df.groupby("symbol"):
-        c = g["close"].dropna()
-        if len(c) < 2:
-            continue
-        last = float(c.iloc[-1])
-        chg = lambda n: (last / float(c.iloc[-1 - n]) - 1) * 100 if len(c) > n else float("nan")
-        prior_year = c[c.index.year < date.today().year]
-        ytd = (last / float(prior_year.iloc[-1]) - 1) * 100 if len(prior_year) else float("nan")
-        out[sym] = {"last": last, "1D": chg(1), "1W": chg(5), "1M": chg(21), "YTD": ytd}
-    return out
-
-
 def cot() -> pd.DataFrame:
     """CFTC Commitments of Traders index (0-100 within lookback) for commodities."""
     frames = []
@@ -165,26 +107,6 @@ def fred_weekly(series: list[tuple[str, str, str]]) -> list[tuple[str, str, floa
 
 
 # ── Company ─────────────────────────────────────────────────────────────
-def profile(symbol: str) -> dict:
-    df = _df(obb().equity.profile(symbol, provider="yfinance"))
-    return df.iloc[0].dropna().to_dict() if len(df) else {}
-
-
-def filings(symbol: str, limit: int = 12) -> pd.DataFrame:
-    return _df(obb().equity.fundamental.filings(symbol, provider="sec", limit=limit))
-
-
-def financials(symbol: str) -> dict[str, pd.DataFrame]:
-    f = obb().equity.fundamental
-    out = {}
-    for name, fn in (("INCOME", f.income), ("BALANCE", f.balance), ("CASH FLOW", f.cash)):
-        try:
-            out[name] = _df(fn(symbol, provider="yfinance", period="annual", limit=4))
-        except Exception as e:
-            out[name] = pd.DataFrame({"error": [str(e)]})
-    return out
-
-
 def news(symbol: str, limit: int = 25) -> pd.DataFrame:
     return _df(obb().news.company(symbol, provider="yfinance", limit=limit))
 

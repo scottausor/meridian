@@ -19,7 +19,6 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from finalterminal.equities import provider, service
 from finalterminal.equities.store import EquityStore
-from finalterminal.desktop import equity_panels
 from finalterminal.desktop.equity_panels import (
     EquityDashboardPanel,
     EquityDetailPanel,
@@ -130,11 +129,6 @@ dash.search.returnPressed.emit()
 app.processEvents()
 check("search box emits an ad-hoc ticker", "SHEL" in searched, str(searched))
 
-dash.set_busy(True)
-check("busy disables the button", not dash.refresh_button.isEnabled())
-dash.set_busy(False)
-check("busy clears", dash.refresh_button.isEnabled())
-
 print("\n=== detail ===")
 detail = EquityDetailPanel()
 label = detail.update_view(store, "NVDA", "1Y")
@@ -233,31 +227,6 @@ check("detail renders empty",
       blank_detail.update_view(empty, "NVDA", "1Y").startswith("EQD"))
 check("empty detail says so", "No bars cached" in blank_detail.note_label.text())
 grab(blank_detail, OUT / "ui_detail_empty.png")
-
-print("\n=== refresh worker ===")
-equity_panels.YahooProvider = lambda *a, **k: prov
-worker_store = EquityStore(duckdb.connect(":memory:"))
-worker = equity_panels.EquityRefreshWorker(worker_store, ["NVDA", "AAPL"])
-results, steps = [], []
-worker.finished.connect(results.append)
-worker.progress.connect(steps.append)
-thread = QtCore.QThread()
-worker.moveToThread(thread)
-thread.started.connect(worker.run)
-thread.start()
-deadline = QtCore.QElapsedTimer()
-deadline.start()
-while not results and deadline.elapsed() < 30000:
-    app.processEvents()
-thread.quit()
-thread.wait(5000)
-check("worker finished", bool(results))
-check("worker reported progress", len(steps) == 2, str(steps))
-check("worker wrote through its own cursor",
-      worker_store.count("equity_bars") > 500,
-      str(worker_store.count("equity_bars")))
-check("parent connection still usable",
-      worker_store.count("equity_quotes") == 2)
 
 print("\n" + "=" * 60)
 print(f"{len(PASS)} passed, {len(FAIL)} failed")

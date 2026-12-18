@@ -15,7 +15,6 @@ import pandas as pd
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..equities import service, universe
-from ..equities.provider import YahooProvider
 from ..equities.universe import format_price
 from .equity_charts import MiniRangeBar, PriceChart, Sparkline, VolumeChart
 from .models import Column, FrameModel, Metric, MetricModel, make_table
@@ -90,48 +89,6 @@ def _split(orientation, *widgets, sizes=None) -> QtWidgets.QSplitter:
 
 
 # --- refresh worker -----------------------------------------------------
-class EquityRefreshWorker(QtCore.QObject):
-    """Pulls Yahoo off the UI thread and writes through its own cursor."""
-
-    progress = QtCore.Signal(str)
-    finished = QtCore.Signal(object)
-
-    def __init__(self, store, symbols: list[str], deep: bool = False,
-                 period: str = service.DEFAULT_PERIOD,
-                 with_profile: bool = False):
-        super().__init__()
-        # Taken here, on the UI thread, so the parent connection is never
-        # touched from the worker thread - only the cursor is.
-        self.store = store.thread_copy()
-        self.symbols = symbols
-        self.deep = deep
-        self.period = period
-        self.with_profile = with_profile
-
-    @QtCore.Slot()
-    def run(self) -> None:
-        try:
-            provider = YahooProvider()
-            if self.with_profile and len(self.symbols) == 1:
-                result = service.refresh_symbol(
-                    self.store, self.symbols[0], provider=provider,
-                    period=self.period)
-            else:
-                result = service.refresh(
-                    self.store, self.symbols, provider=provider,
-                    period=self.period, deep=self.deep,
-                    progress=self.progress.emit)
-        except Exception as exc:
-            result = service.RefreshResult(
-                errors=[f"{type(exc).__name__}: {exc}"])
-        finally:
-            try:
-                self.store.close()
-            except Exception:
-                pass
-        self.finished.emit(result)
-
-
 # --- dashboard ----------------------------------------------------------
 class EquityTile(QtWidgets.QFrame):
     """One watchlist tile. Clicking it opens the detail screen."""
@@ -377,10 +334,6 @@ class EquityDashboardPanel(QtWidgets.QWidget):
             self.search.clear()
             self.symbol_selected.emit(text.upper())
 
-    def set_busy(self, busy: bool) -> None:
-        self.refresh_button.setEnabled(not busy)
-        self.refresh_button.setText("Refreshing ..." if busy else "Refresh")
-
     def update_view(self, store) -> str:
         frame = service.dashboard_frame(store)
         sparks = service.dashboard_sparklines(store)
@@ -580,10 +533,6 @@ class EquityDetailPanel(QtWidgets.QWidget):
             Column("change_pct", "Chg %", "signed", "{:+,.2f}%"),
             Column("volume", "Volume", "num", "{:,.0f}"),
         ]
-
-    def set_busy(self, busy: bool) -> None:
-        self.refresh_button.setEnabled(not busy)
-        self.refresh_button.setText("Refreshing ..." if busy else "Refresh")
 
     def set_range(self, label: str) -> None:
         self.range_label = label

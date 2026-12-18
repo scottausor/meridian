@@ -80,10 +80,6 @@ def sma(series: pd.Series, window: int) -> pd.Series:
     return series.rolling(window, min_periods=window).mean()
 
 
-def ema(series: pd.Series, window: int) -> pd.Series:
-    return series.ewm(span=window, adjust=False, min_periods=window).mean()
-
-
 def bollinger(series: pd.Series, window: int = 20, k: float = 2.0) -> pd.DataFrame:
     """Middle = SMA, bands = middle +/- k population standard deviations."""
     middle = sma(series, window)

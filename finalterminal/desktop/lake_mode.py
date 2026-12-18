@@ -93,6 +93,7 @@ class LakeWatcher(QtCore.QObject):
     """Checks every 10 s for a new publish; reloads off the UI thread."""
 
     reloaded = QtCore.Signal(object)       # {"main": con, ...} plus "warm": LakeStore
+    failed = QtCore.Signal(str)            # why a reload failed; the next check tries again
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -108,18 +109,20 @@ class LakeWatcher(QtCore.QObject):
         if self._busy or version == self.version:
             return
         self._busy = True
-        self.version = version
-        threading.Thread(target=self._load, daemon=True).start()
+        threading.Thread(target=self._load, args=(version,), daemon=True).start()
 
-    def _load(self) -> None:
+    def _load(self, version) -> None:
         try:
             cons = connections()
             warmed = LakeStore(cons["main"].cursor())
             warm(warmed)
             cons["warm"] = warmed
-            self.reloaded.emit(cons)
-        except Exception:
+        except Exception as exc:
             self._busy = False
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+            return
+        self.version = version
+        self.reloaded.emit(cons)
 
     def done(self) -> None:
         self._busy = False

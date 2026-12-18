@@ -46,9 +46,6 @@ from ..core.config import PROJECT_ROOT
 
 LAKE_DIR = Path(os.environ.get("FINALTERMINAL_LAKE", PROJECT_ROOT / "lake"))
 STATE_FILE = "_state.json"
-INTRADAY_DAYS_REFRESHED = 2   # today and yesterday are re-published each poll
-
-
 @dataclass
 class PublishReport:
     written: dict[str, int] = field(default_factory=dict)   # file -> rows
@@ -341,7 +338,8 @@ def load_app_connection(store: str, lake: Path = LAKE_DIR) -> duckdb.DuckDBPyCon
             con.execute(f"CREATE {kind} \"{table}\" AS SELECT * FROM "
                         f"read_parquet('{path}', union_by_name = true){order}")
         except duckdb.Error:
-            pass
+            if any(lake.glob(rel)):      # there but unreadable; absent = not published yet
+                raise
     return con
 
 

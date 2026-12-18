@@ -73,10 +73,6 @@ def encode_topics(codes) -> str:
     return "," + ",".join(codes) + "," if codes else ","
 
 
-def decode_topics(value: str | None) -> list[str]:
-    return [c for c in (value or "").split(",") if c]
-
-
 class NewsStore:
     def __init__(self, conn: duckdb.DuckDBPyConnection, read_only: bool = False):
         self.conn = conn
@@ -207,13 +203,6 @@ class NewsStore:
         return None if value is None or pd.isna(value) else pd.Timestamp(value).to_pydatetime()
 
     # --- plumbing -----------------------------------------------------------
-    def thread_copy(self) -> "NewsStore":
-        """An independent connection to the same file, for a worker thread."""
-        store = NewsStore.__new__(NewsStore)
-        store.conn = self.conn.cursor()
-        store.read_only = self.read_only
-        return store
-
     def close(self) -> None:
         try:
             self.conn.close()

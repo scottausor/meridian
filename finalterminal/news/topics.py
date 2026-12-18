@@ -127,6 +127,21 @@ _TOPIC_ALIASES = {
     "CHINA": "CHINA", "GEO": "GEO", "GEOPOLITICS": "GEO", "WAR": "GEO",
 }
 
+
+
+def topic_codes(name: str) -> tuple[str, ...]:
+    """The codes a topic name stands for - its code, its label ("Gas & LNG")
+    or a typed alias; () if it names none."""
+    wanted = name.strip().upper()
+    for t in TOPICS:
+        if wanted in (t.code, t.label.upper()):
+            return (t.code,)
+    code = _TOPIC_ALIASES.get(wanted)
+    if code == COMMODITIES:
+        return COMMODITY_TOPICS
+    return (code,) if code in TOPICS_BY_CODE else ()
+
+
 # Instrument asset class -> the topic its news is filed under.
 _ASSET_CLASS_TOPIC = {
     "coal": "COAL", "crude": "OIL", "oil_products": "OIL", "gas": "GAS",

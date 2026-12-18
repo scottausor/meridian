@@ -7,8 +7,7 @@ feed has one (Final Terminal: PTV3 had it as a band underneath). Enter or double
 paywalled ones (Bloomberg, FT, WSJ) with the subscriptions logged in
 there. Opened headlines dim; ones from the last half hour are lit.
 
-The store is `data/news.duckdb` (commodex.news), refreshed every
-REFRESH_MINUTES by NewsRefreshWorker off the UI thread.
+It reads the lake; the background collector fetches the feeds.
 """
 from __future__ import annotations
 
@@ -18,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..news import NewsRefreshResult, refresh, resolve_filter
+from ..news import resolve_filter
 from ..news import topics as T
 from .models import Column, FrameModel, make_table
 from .theme import ACCENT, BORDER, MUTED, PANEL, RAISED, SECONDARY, TEXT
@@ -121,28 +120,6 @@ class NewsModel(FrameModel):
         return super().data(index, role)
 
 
-class NewsRefreshWorker(QtCore.QObject):
-    """One news refresh off the UI thread, through its own connection."""
-
-    finished = QtCore.Signal(object)
-
-    def __init__(self, store, force: bool = False):
-        super().__init__()
-        self.store = store.thread_copy()      # taken on the UI thread
-        self.force = force
-
-    @QtCore.Slot()
-    def run(self) -> None:
-        try:
-            result = refresh(self.store, force=self.force)
-        except Exception as exc:
-            result = NewsRefreshResult()
-            result.failures["refresh"] = f"{type(exc).__name__}: {exc}"
-        finally:
-            self.store.close()
-        self.finished.emit(result)
-
-
 class NewsPanel(QtWidgets.QWidget):
     COLUMNS = [
         Column("time", "Time", "text", width=96),
@@ -161,7 +138,6 @@ class NewsPanel(QtWidgets.QWidget):
         self.search = ""
         self.source = None
         self._frame = pd.DataFrame()
-        self._busy = False
         # Injectable so tests never launch a browser.
         self.open_url = lambda url: QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
         self.setStyleSheet(PANEL_STYLE)
@@ -244,14 +220,6 @@ class NewsPanel(QtWidgets.QWidget):
         outer.addWidget(self.note)
 
     # --- the store ----------------------------------------------------------
-    def set_store(self, store, error: str | None = None) -> None:
-        self.news_store, self.error = store, error
-
-    def set_busy(self, busy: bool) -> None:
-        self._busy = busy
-        self.refresh_button.setEnabled(not busy)
-        self.refresh_button.setText("Refreshing..." if busy else "Refresh")
-
     # --- the command-bar entry point ---------------------------------------
     def update_view(self, store, key, legs, args) -> str:
         """`store` is the commodity store every screen gets; news has its own."""

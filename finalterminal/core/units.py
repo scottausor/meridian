@@ -20,21 +20,11 @@ KJ_PER_KCAL = 4.1868            # International Table calorie
 KJ_PER_BTU = 1.05505585262      # International Table BTU
 GJ_PER_MMBTU = KJ_PER_BTU       # 1e6 BTU = 1.055 GJ
 GJ_PER_MWH = 3.6
-MMBTU_PER_MWH = GJ_PER_MWH / GJ_PER_MMBTU          # 3.412141633
-BTU_PER_KCAL = KJ_PER_KCAL / KJ_PER_BTU            # 3.968320717
-
 # --- Mass (kg) ----------------------------------------------------------
 KG_PER_TONNE = 1000.0
 KG_PER_SHORT_TON = 907.18474
 KG_PER_LONG_TON = 1016.0469088
 KG_PER_LB = 0.45359237
-
-MASS_KG = {
-    "MT": KG_PER_TONNE, "TONNE": KG_PER_TONNE, "T": KG_PER_TONNE,
-    "ST": KG_PER_SHORT_TON, "SHORT_TON": KG_PER_SHORT_TON,
-    "LT": KG_PER_LONG_TON, "LONG_TON": KG_PER_LONG_TON,
-    "LB": KG_PER_LB, "KG": 1.0,
-}
 
 # --- Per-tonne factors for exchange-quoted units --------------------------
 # Multiply a price in the exchange's unit by one of these to get the price
@@ -59,22 +49,6 @@ EMISSION_T_PER_GJ = {
     "gas": 0.0561,       # IPCC natural gas
     "lignite": 0.1010,
 }
-
-
-def convert_mass(value: float, frm: str, to: str) -> float:
-    """Convert a mass quantity between MT / ST / LT / LB / KG."""
-    frm, to = frm.upper(), to.upper()
-    if frm not in MASS_KG or to not in MASS_KG:
-        raise ValueError(f"unknown mass unit: {frm!r} -> {to!r}")
-    return value * MASS_KG[frm] / MASS_KG[to]
-
-
-def price_per_mass(price: float, frm: str, to: str) -> float:
-    """Convert a *price* per unit mass. Inverse of `convert_mass`.
-
-    $100/MT is $90.72/ST - the price falls as the unit shrinks.
-    """
-    return price * MASS_KG[to.upper()] / MASS_KG[frm.upper()]
 
 
 # --- Calorific value ----------------------------------------------------
@@ -109,11 +83,6 @@ def cv_adjust(price: float, from_cv: float, to_cv: float) -> float:
 def usd_per_mmbtu(price_per_tonne: float, cv_kcal_kg: float) -> float:
     """$/t -> $/MMBtu at a given CV. The coal-vs-gas comparison unit."""
     return price_per_tonne / mmbtu_per_tonne(cv_kcal_kg)
-
-
-def usd_per_mwh_thermal(price_per_tonne: float, cv_kcal_kg: float) -> float:
-    """$/t -> $/MWh of thermal energy. Compare directly against TTF."""
-    return price_per_tonne / mwh_per_tonne(cv_kcal_kg)
 
 
 # --- Generation economics ----------------------------------------------

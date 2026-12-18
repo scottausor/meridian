@@ -465,11 +465,6 @@ class YahooProvider:
         return self.backend.name
 
     @property
-    def has_depth(self) -> bool:
-        """Whether bid and offer are obtainable at all right now."""
-        return bool(self.backend.supports_quote_depth)
-
-    @property
     def has_fundamentals(self) -> bool:
         return bool(self.backend.supports_fundamentals)
 

@@ -33,7 +33,7 @@ from datetime import date
 import pandas as pd
 
 from ..core.symbols import INSTRUMENTS_BY_KEY
-from .boards import intraday, now_utc, to_local
+from .boards import intraday, to_local
 
 TENORS = (
     ("Prompt Month", "M", 0),
@@ -195,7 +195,3 @@ def strip_summary(store, key: str, day: date | None = None) -> StripSummary | No
     for column in ("open", "last", "move", "move_pct"):
         summary.table[column] = pd.to_numeric(summary.table[column], errors="coerce")
     return summary
-
-
-def default_day() -> date:
-    return to_local(now_utc()).date()

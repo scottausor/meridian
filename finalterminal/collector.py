@@ -100,6 +100,21 @@ def _write_state(state: dict) -> None:
             time.sleep(0.1)
 
 
+STUCK_MINUTES = 15          # a cycle takes about a minute, an hourly one two to three
+
+
+def stuck_since(state: dict, now: datetime | None = None) -> str | None:
+    """When a live collector stopped making progress (ISO, UTC), or None: an
+    update running, or one overdue, for more than STUCK_MINUTES."""
+    key = "cycle_started" if state.get("status") == "updating" else "next_cycle"
+    try:
+        since = datetime.fromisoformat(state[key])
+    except (KeyError, TypeError, ValueError):
+        return None
+    late = (now or datetime.now(timezone.utc)) - since
+    return state[key] if late.total_seconds() > STUCK_MINUTES * 60 else None
+
+
 def request(what: dict | None = None) -> None:
     """Ask the running collector for a cycle now (the app's refresh keys).
     `what` may add {"equity_symbol": "NVDA"} or {"reimport": true}."""

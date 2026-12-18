@@ -90,8 +90,6 @@ CALENDAR_ACTIONS = [
     NavAction("NEWS", "NEWS", "F12", FUNCTION_HELP["NEWS"]),
 ]
 
-LEAD_ACTIONS: list[NavAction] = []      # Home is WEI (F2 / Alt+Home); back is Esc
-
 TAIL_ACTIONS = [
     NavAction(DOCK, "DOCK", "^M", "Toggle the commodity watchlist dock - drag it onto "
               "a second monitor to keep it in view (Ctrl+M)"),
@@ -375,12 +373,6 @@ class NavBar(QtWidgets.QWidget):
         line.setObjectName("navSep")
         line.setFixedSize(1, 20)
         return line
-
-    @staticmethod
-    def _group(text: str) -> QtWidgets.QLabel:
-        label = QtWidgets.QLabel(text)
-        label.setObjectName("navGroup")
-        return label
 
     # -- state the window pushes in -----------------------------------------
     def set_active(self, key: str | None) -> None:

@@ -30,12 +30,6 @@ class ContractSpec:
         """Cash value of one tick per lot."""
         return self.tick_size * self.lot_size
 
-    @property
-    def notional_per_lot(self) -> float:
-        """Placeholder helper - multiply by price to get lot notional."""
-        return self.lot_size
-
-
 def load_specs() -> dict[str, ContractSpec]:
     raw = load_yaml("specs").get("contracts", {})
     return {

@@ -269,13 +269,6 @@ class FundamentalsStore:
         return out
 
     # --- connection -----------------------------------------------------------
-    def thread_copy(self) -> "FundamentalsStore":
-        """An independent connection to the same file, for a worker thread."""
-        store = FundamentalsStore.__new__(FundamentalsStore)
-        store.conn = self.conn.cursor()
-        store.read_only = self.read_only
-        return store
-
     def close(self) -> None:
         try:
             self.conn.close()

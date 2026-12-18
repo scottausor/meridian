@@ -10,11 +10,6 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[2] / "keys.env", override=False)
 
 # ── Look ────────────────────────────────────────────────────────────────
-AMBER = "#FFB000"
-AMBER_DIM = "#8A5F00"
-AMBER_HOT = "#FFD35C"  # highlights / up moves
-DOWN = "#FF5F1F"  # down moves (orange-red so it stays in the amber family)
-
 # ── WORLD panel (yfinance symbols) ──────────────────────────────────────
 WORLD = {
     "INDICES": [
@@ -117,8 +112,5 @@ COT_LOOKBACK_WEEKS = 156  # 3-year COT index, the usual convention
 CRYPTO = [("BTC/USDT", "Bitcoin"), ("ETH/USDT", "Ethereum")]
 CRYPTO_EXCHANGES = ["binance", "binanceus"]  # binance.com geo-blocks some regions
 
-WORLD_REFRESH_SECONDS = 60
-
 # ── Keys ────────────────────────────────────────────────────────────────
 FRED_API_KEY = os.environ.get("FRED_API_KEY", "").strip()
-

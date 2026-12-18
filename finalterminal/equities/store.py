@@ -129,7 +129,9 @@ class EquityStore:
         Overlapping windows are expected - refreshing 1y of history every
         day re-sends 250 bars that are already stored - so the last bar
         of a session is allowed to overwrite the provisional one fetched
-        while the market was still open.
+        while the market was still open. Bars already stored as they are
+        stay untouched: rewriting five years of them every hour had grown
+        the file to ten times its data.
         """
         if frame is None or frame.empty:
             return 0
@@ -150,6 +152,19 @@ class EquityStore:
             return 0
 
         before = self.count("equity_bars")
+        self.conn.register("_all_bars", payload)
+        payload = self.conn.execute(
+            "SELECT i.* FROM _all_bars i LEFT JOIN equity_bars b "
+            "  ON b.symbol = i.symbol AND b.date = i.date AND b.interval = i.interval "
+            "WHERE b.symbol IS NULL OR " + " OR ".join(
+                # Yahoo's adjusted prices differ in the last digits from one
+                # download to the next: not a change.
+                f"(CAST(b.{c} AS DOUBLE) IS DISTINCT FROM CAST(i.{c} AS DOUBLE) "
+                f" AND coalesce(abs(b.{c} - CAST(i.{c} AS DOUBLE)) > 1e-6 * abs(b.{c}), true))"
+                for c in ("open", "high", "low", "close", "adj_close", "volume"))).df()
+        self.conn.unregister("_all_bars")
+        if payload.empty:
+            return 0
         self.conn.register("_incoming_bars", payload)
         self.conn.execute(
             "DELETE FROM equity_bars USING _incoming_bars i "
@@ -241,11 +256,6 @@ class EquityStore:
             params = list(symbols)
         return self.conn.execute(sql + " ORDER BY symbol", params).df()
 
-    def quote_history(self, symbol: str, limit: int = 200) -> pd.DataFrame:
-        return self.conn.execute(
-            "SELECT * FROM equity_quotes WHERE symbol = ? "
-            "ORDER BY quote_time DESC LIMIT ?", [symbol, limit]).df()
-
     def profile(self, symbol: str) -> dict:
         row = self.conn.execute(
             "SELECT payload, fetched_at FROM equity_profile WHERE symbol = ?",
@@ -292,17 +302,6 @@ class EquityStore:
 
     def sql(self, query: str, params: list | None = None) -> pd.DataFrame:
         return self.conn.execute(query, params or []).df()
-
-    def thread_copy(self) -> "EquityStore":
-        """A second handle on the same database, safe to use off-thread.
-
-        A single DuckDB connection must not be driven from two threads at
-        once, but `cursor()` hands back an independent connection sharing
-        the same in-process database - which is how the desktop refresh
-        worker writes while the UI thread is still reading to paint. The
-        copy owns nothing: closing it leaves the original open.
-        """
-        return EquityStore(self.conn.cursor())
 
     def close(self) -> None:
         self.conn.close()

@@ -23,7 +23,7 @@ from ..fundamentals import trade
 from .charts import ChartPanel
 from .models import Column, FrameModel, make_table
 from .panels import Panel, _split
-from .theme import ACCENT, BORDER, MUTED, PANEL, TEXT
+from .theme import ACCENT, BORDER, MUTED, PANEL
 from .toggles import ToggleBar
 
 PALETTE = ["#4dd0e1", "#ff9f1c", "#b388ff", "#3ddc84", "#ff8a65", "#f06292",

@@ -8,7 +8,7 @@ interface.
 python tests/test_equities.py       data layer: universe, provider, store,
                                     analytics, service, command parser
 python tests/test_cli.py            the `commodex eq ...` command group
-python tests/test_store_modes.py    read-only / read-write / thread-copy
+python tests/test_store_modes.py    read-only / read-write
                                     open modes on the equities database
 python tests/test_ui.py             the Qt screens, headless
 python tests/test_navbar.py         the function strip, through the real
@@ -31,7 +31,8 @@ python tests/test_metals_ags.py      the eSignal metals and ags boards, one
 python tests/test_bloomberg.py       the Bloomberg backfill and the curve
                                     files the eSignal capture extends
 python tests/test_agent_data.py       the lake, WEI/CMDTY histories, the MCP
-                                    tools and the curve files catching up
+                                    tools, the curve files catching up,
+                                    exchange holidays, the collector's light
 python tests/test_worldbank.py       phosphate rock from the World Bank:
                                     the Pink Sheet, sync, monthly screens
 python tests/test_sd.py              supply & demand: the trade workbooks,
@@ -66,7 +67,7 @@ On Windows PowerShell: `$env:QT_QPA_PLATFORM = "offscreen"` first.
 |---|---|
 | `test_equities.py` | Provider batching and partial failure, bar normalisation across every column shape Yahoo returns, idempotent writes, calendar-window returns refusing to measure past the archive, adjusted vs raw close, the whole-batch-failed write path |
 | `test_store_modes.py` | `eq status` on a fresh checkout, where DuckDB will not open a missing database read-only |
-| `test_ui.py` | Widget construction, a real paint pass on every tab, signal arity, grid reflow, tile width consistency across sections, the refresh worker's separate cursor |
+| `test_ui.py` | Widget construction, a real paint pass on every tab, signal arity, grid reflow, tile width consistency across sections |
 | `test_navbar.py` | Every strip key reaching the right screen and lighting only its own button, the picker re-running the current screen with its arguments, typed commands keeping the strip in sync, HOME clearing the back-stack, keys never stealing focus from the command bar. Runs against a *copy* of `commodex.duckdb` so the real one is never opened |
 
 Screenshots from the Qt tests go to the system temp dir, never into

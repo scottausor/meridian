@@ -4,12 +4,6 @@
     python -m finalterminal migrate          rebuild DuckDB from the legacy sources
     python -m finalterminal refresh          pull live boards from eSignal
     python -m finalterminal status           what the store currently holds
-    python -m finalterminal render "API4 CRV GO"
-                                        print one screen to stdout
-
-`render` exists so every screen can be checked without a TTY - useful in
-a terminal that will not attach, and the way the views here were
-verified against the real archive.
 """
 from __future__ import annotations
 
@@ -145,75 +139,9 @@ def _refresh(_args) -> int:
         store.close()
 
 
-def _render(args) -> int:
-    from .core.command import parse
-    from .ui import views
-    from .ui.app import DEFAULT_INSTRUMENT
-
-    console = Console(width=args.width)
-    store = open_store()
-    try:
-        command = parse(args.command, current=DEFAULT_INSTRUMENT)
-        if command.error:
-            console.print(f"[#ff5c5c]{command.error}[/]")
-            return 1
-
-        key = command.legs[0] if command.legs else DEFAULT_INSTRUMENT
-        width, height = args.width, args.height
-
-        from .core.fundamentals import is_fundamental
-        if command.function == "FUND" or is_fundamental(key):
-            renderable = views.render_fundamentals()
-        elif command.function == "HELP":
-            renderable = views.render_help()
-        elif command.function == "MON":
-            renderable = views.render_monitor(store, width)
-        elif command.function == "CRV":
-            method = next((a.lower() for a in command.args
-                           if a.lower() in ("linear", "pchip", "cubic", "ns")),
-                          "pchip")
-            renderable = views.render_curve(store, key, width, height, method)
-        elif command.function == "HIST":
-            from .analytics.periods import parse_period
-            from .core.tenor import parse_tenor_token
-            rank = next((r for r in (parse_tenor_token(a) for a in command.args)
-                         if r is not None), 0)
-            renderable = views.render_history(store, key, width, height,
-                                              parse_period(command.args), rank)
-        elif command.function == "SEAS":
-            years = next((int(a) for a in command.args if a.isdigit()), 10)
-            renderable = views.render_seasonality(store, key, width, height, years)
-        elif command.function == "SPD":
-            renderable = views.render_spread(
-                store, command.legs if command.is_spread else [], width, height)
-        elif command.function == "NETBACK":
-            origin = " ".join(command.args).title() if command.args else "Richards Bay"
-            renderable = views.render_netback(store, width, height, origin)
-        elif command.function == "DES":
-            renderable = views.render_des(store, key)
-        elif command.function == "QUAD":
-            renderable = views.render_quad(store, key, width, height)
-        elif command.function == "NEWS":
-            renderable = views.render_news(command.legs, command.args, width)
-        else:
-            renderable = views.render_help()
-
-        console.print(views.render_banner(store))
-        console.print(renderable)
-        return 0
-    finally:
-        store.close()
-
-
 def _gui(_args) -> int:
     from .desktop.app import main as gui_main
     return gui_main()
-
-
-def _tui(_args) -> int:
-    from .ui.app import CommodexApp
-    CommodexApp().run()
-    return 0
 
 
 def _bloomberg(args) -> int:
@@ -272,7 +200,6 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="action")
 
     sub.add_parser("gui", help="launch the desktop terminal (default)")
-    sub.add_parser("tui", help="launch the in-terminal version")
     migrate = sub.add_parser(
         "migrate", help="sync DuckDB to the Excel workbooks and SQLite")
     migrate.add_argument(
@@ -289,11 +216,6 @@ def build_parser() -> argparse.ArgumentParser:
                            help="pull: fetch from the Terminal into data/bloomberg/raw.duckdb; "
                                 "load: into the store and the curve files; status: what is fetched")
     bloomberg.add_argument("keys", nargs="*", help="boards, e.g. API4 BRN (default: all)")
-
-    render = sub.add_parser("render", help="print one screen to stdout")
-    render.add_argument("command", help='e.g. "API4 CRV GO"')
-    render.add_argument("--width", type=int, default=150)
-    render.add_argument("--height", type=int, default=46)
 
     ptv3 = sub.add_parser(
         "ptv3", help="bring Personal Terminal V3's data in (PTV3 is only ever read)")
@@ -415,12 +337,10 @@ def main(argv: list[str] | None = None) -> int:
         "mcp": _mcp,
         None: _gui,               # bare `python -m finalterminal` opens the desktop app
         "gui": _gui,
-        "tui": _tui,
         "migrate": cmd_migrate,
         "status": _status,
         "refresh": _refresh,
         "bloomberg": _bloomberg,
-        "render": _render,
         "eq": _equities,
         "news": _news,
         "fund": _fund,

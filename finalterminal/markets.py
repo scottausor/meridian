@@ -82,7 +82,8 @@ def _write_frame(df: pd.DataFrame, dest: Path) -> int:
 def _read(dest: Path) -> pd.DataFrame:
     if not dest.exists():
         return pd.DataFrame()
-    return duckdb.connect().execute(f"SELECT * FROM read_parquet('{dest.as_posix()}')").df()
+    with duckdb.connect() as con:
+        return con.execute(f"SELECT * FROM read_parquet('{dest.as_posix()}')").df()
 
 
 def update_prices(lake: Path, full: bool = False) -> str:
@@ -130,7 +131,9 @@ def update_prices(lake: Path, full: bool = False) -> str:
                     last = float(c.iloc[-1])
                     pct = lambda n: (last / float(c.iloc[-1 - n]) - 1) * 100 if len(c) > n else np.nan
                     prior = c[c.index < year_start]
-                    row.update(last=last, chg_1d=pct(1), chg_1w=pct(5), chg_1m=pct(21),
+                    # Crypto trades every day: a week is 7 bars, not 5.
+                    week, month = (7, 30) if t in CRYPTO_PAIRS else (5, 21)
+                    row.update(last=last, chg_1d=pct(1), chg_1w=pct(week), chg_1m=pct(month),
                                chg_ytd=(last / float(prior.iloc[-1]) - 1) * 100 if len(prior) else np.nan,
                                asof=c.index[-1].date().isoformat())
                     row["change"] = (last - float(c.iloc[-2])) * (100 if t in YIELD_TICKERS else 1)

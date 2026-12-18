@@ -1,8 +1,8 @@
-"""COMMODEX desktop terminal (PySide6).
+"""Meridian's window (PySide6).
 
-Same grammar and same analytics as the terminal build - `API4 CRV GO`
-still works, F-keys still navigate - drawn with real vectors instead of
-character cells. The monitor lives in a dock you can tear off onto a
+Typed commands (`API4 CRV GO`), F-keys and the strip all lead to the same
+screens. The window only reads the lake; the background collector
+(finalterminal/collector.py) does every update. The monitor lives in a dock you can tear off onto a
 second monitor; the function screens occupy the central stack.
 """
 from __future__ import annotations
@@ -12,56 +12,24 @@ from datetime import datetime
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..core.command import (
-    FUNDAMENTAL_FUNCTIONS,
-    INSTRUMENT_FREE,
-    Command,
-    default_function,
-    parse,
-)
+from ..core.command import FUNDAMENTAL_FUNCTIONS, INSTRUMENT_FREE, Command, parse
 from ..core.fundamentals import FUNDAMENTALS_BY_KEY, field_token, is_fundamental
-from ..core.symbols import (
-    INSTRUMENTS,
-    INSTRUMENTS_BY_KEY,
-    board_family,
-    display_name,
-    listed_instruments,
-    listed_key,
-    resolve,
-)
-from ..data import Store, open_store
-from ..data.background import AfterPollResult, after_poll
-from ..data.boards import POLL_MINUTES, PollResult, now_utc, poll_boards
-from ..data.worldbank import WorldBankSyncResult, sync_worldbank
-from ..data.yahoo_sync import YahooPollResult, YahooSyncResult, poll_yahoo, sync_yahoo
-
-# Yahoo's front-month series move once a day; an hourly check is plenty.
-YAHOO_SYNC_MINUTES = 60
-from ..equities import universe
+from ..core.symbols import INSTRUMENTS_BY_KEY, display_name, listed_instruments, listed_key, resolve
 from ..equities.command import parse_equity
-from ..equities.store import EquityStoreLockedError, open_equity_store
 from .equity_panels import (
     EquityDashboardPanel,
     EquityDetailPanel,
-    EquityRefreshWorker,
 )
-from ..news import REFRESH_MINUTES as NEWS_MINUTES
-from ..news import NewsStoreLockedError, open_news_store
-from ..fundamentals import (
-    FundamentalsStoreLockedError,
-    FundamentalView,
-    open_fundamentals_store,
-)
-from ..fundamentals.gie import load_api_key
+from ..fundamentals import FundamentalView
 from ..core.config import DATA_DIR
 from .amber_panels import AMBER_FUNCTIONS, MARKETS_PAGES
 from .branding import app_icon, mark_pixmap, set_app_id, APP_NAME, PUBLISHER, VERSION, TAGLINE
 from .drawings import DrawingStore
-from .fund_panel import FundamentalsPanel, FundSyncWorker
+from .fund_panel import FundamentalsPanel
 from .sd_panel import SupplyDemandPanel
 from .intraday_panel import IntradayPanel
 from .navbar import ANALYSIS, ANALYSIS_KEYS, ANALYSIS_VIEWS, NavBar, NavButton
-from .news_panel import NewsPanel, NewsRefreshWorker
+from .news_panel import NewsPanel
 from .panels import (
     CurvePanel,
     DesPanel,
@@ -72,13 +40,10 @@ from .panels import (
     SeasonalityPanel,
     SpreadPanel,
 )
-from .theme import ACCENT, MUTED, NEGATIVE, POSITIVE, STYLESHEET
+from .theme import ACCENT, MUTED, NEGATIVE, STYLESHEET
 
 DEFAULT_INSTRUMENT = "API4"
 DEFAULT_FUNDAMENTAL = "EUSTOR"
-# How often the window asks whether the storage sync is due; the sync
-# itself only calls the API for regions not asked in SYNC_HOURS.
-FUND_CHECK_MINUTES = 60
 DEFAULT_SYMBOL = "NVDA"
 # Where Meridian opens and where Home (F2 / Alt+Home / WEI) lands.
 HOME_FUNCTION = "WEI"
@@ -87,139 +52,25 @@ HOME_FUNCTION = "WEI"
 INSTRUMENT_SCREENS = {"DES", "HIST", "DAY", "CRV", "SPD", "SEAS", "NETBACK", "MON"}
 
 
-class RefreshWorker(QtCore.QObject):
-    """One board poll off the UI thread - see `commodex.data.boards`.
-
-    Snapshots every board, records the day's opens while the capture
-    window is open, derives curve points and adds the day to the board's
-    curve file (`historical data/curves/`). Then, when due, syncs the
-    Yahoo histories (which also settles each one's front contract), and
-    on every poll prices those front contracts - see `data.yahoo_sync`.
-    With the Yahoo sync it checks the World Bank's monthly prices, which
-    downloads only when a new month is due - see `data.worldbank`.
-    """
-
-    progress = QtCore.Signal(str)
-    # PollResult, YahooSyncResult | None, YahooPollResult, WorldBankSyncResult | None,
-    # AfterPollResult | None (PTV3 catch-up + lake publish, data/background.py)
-    finished = QtCore.Signal(object, object, object, object, object)
-
-    def __init__(self, store, with_yahoo: bool = False, others: dict | None = None):
-        super().__init__()
-        # A cursor is an independent connection to the same database: the
-        # worker writes through it while the UI thread keeps reading
-        # through the original. Taken here, on the UI thread.
-        self.store = Store(store.conn.cursor())
-        self.with_yahoo = with_yahoo
-        # Cursors on the other stores, for the lake publish after the poll.
-        self.others = {k: s.conn.cursor() for k, s in (others or {}).items() if s is not None}
-
-    @QtCore.Slot()
-    def run(self) -> None:
-        yahoo = worldbank = None
-        try:
-            result = poll_boards(self.store, progress=self.progress.emit)
-        except Exception as exc:
-            result = PollResult(started_at=now_utc())
-            result.failures["poll"] = f"{type(exc).__name__}: {exc}"
-        if self.with_yahoo:
-            try:
-                yahoo = sync_yahoo(self.store, progress=self.progress.emit)
-            except Exception as exc:
-                yahoo = YahooSyncResult()
-                yahoo.failures["sync"] = f"{type(exc).__name__}: {exc}"
-            try:
-                worldbank = sync_worldbank(self.store, progress=self.progress.emit)
-            except Exception as exc:
-                worldbank = WorldBankSyncResult()
-                worldbank.failures["sync"] = f"{type(exc).__name__}: {exc}"
-        self.progress.emit("pricing Yahoo front contracts ...")
-        try:
-            prices = poll_yahoo(self.store)
-        except Exception as exc:
-            prices = YahooPollResult()
-            prices.failures["poll"] = f"{type(exc).__name__}: {exc}"
-        self.progress.emit("publishing to the agent lake ...")
-        after = None
-        try:
-            after = after_poll(main=self.store.conn, **self.others)
-        except Exception as exc:
-            after = AfterPollResult(ptv3_note=f"lake publish failed: {type(exc).__name__}: {exc}")
-        for con in [self.store, *self.others.values()]:
-            try:
-                con.close()
-            except Exception:
-                pass
-        self.finished.emit(result, yahoo, prices, worldbank, after)
-
-
 class MainWindow(QtWidgets.QMainWindow):
-    def __init__(self, store=None, equity_store=None, poll: bool = False,
-                 news_store=None, fund_store=None, lake_mode: bool = False):
-        """`poll` starts the board poller: once at start-up, then every
-        POLL_MINUTES. Off by default so that building a window - in a test,
-        say - never touches the network or the open workbooks; `main()`
-        turns it on.
+    def __init__(self, store, equity_store, news_store, fund_store, live: bool = False):
+        """The stores are the lake loaded in memory (lake_mode.build_stores):
+        the window only reads, the background collector does every update.
+
+        `live` follows the collector - its state in the status bar, a reload
+        after each publish. Off by default so that building a window, in a
+        test say, never touches it; `main()` turns it on.
         """
         super().__init__()
-        # lake_mode: Final Terminal's normal way to run - the window only reads
-        # the lake; the background collector does every update (lake_mode.py).
-        self.lake_mode = lake_mode
-        self.store = store or open_store()
+        self.store = store
+        self.equity_store = equity_store
+        self.news_store = news_store
+        self.fund_store = fund_store
         self.current_instrument = DEFAULT_INSTRUMENT
         self.history: list[Command] = []
         self.last_status = ""
-        self._thread: QtCore.QThread | None = None
-
-        # The equities section keeps its own DuckDB file, so a lock on it
-        # is survivable: the commodity screens carry on and only the
-        # equity ones report the problem.
-        self.equity_store = equity_store
-        self.equity_store_error: str | None = None
-        if self.equity_store is None:
-            try:
-                self.equity_store = open_equity_store()
-            except EquityStoreLockedError as exc:
-                self.equity_store_error = (
-                    "equities database is open in another process - close it "
-                    f"and reopen Meridian ({exc})")
-            except Exception as exc:
-                self.equity_store_error = (
-                    f"equities database unavailable: {type(exc).__name__}: {exc}")
         self.current_symbol = DEFAULT_SYMBOL
         self.equity_range = "1Y"
-        self._equity_thread: QtCore.QThread | None = None
-
-        # News has its own DuckDB file too; a lock on it costs only NEWS.
-        self.news_store = news_store
-        self.news_store_error: str | None = None
-        if self.news_store is None:
-            try:
-                self.news_store = open_news_store()
-            except NewsStoreLockedError as exc:
-                self.news_store_error = (
-                    "news database is open in another process - close it and "
-                    f"reopen Meridian ({exc})")
-            except Exception as exc:
-                self.news_store_error = (
-                    f"news database unavailable: {type(exc).__name__}: {exc}")
-        self._news_thread: QtCore.QThread | None = None
-
-        # Fundamentals (gas storage) too: a lock costs only FUND and the
-        # EUSTOR-style series.
-        self.fund_store = fund_store
-        self.fund_store_error: str | None = None
-        if self.fund_store is None:
-            try:
-                self.fund_store = open_fundamentals_store()
-            except FundamentalsStoreLockedError as exc:
-                self.fund_store_error = (
-                    "fundamentals database is open in another process - close it "
-                    f"and reopen Meridian ({exc})")
-            except Exception as exc:
-                self.fund_store_error = (
-                    f"fundamentals database unavailable: {type(exc).__name__}: {exc}")
-        self._fund_thread: QtCore.QThread | None = None
         self.current_fundamental = DEFAULT_FUNDAMENTAL
         # True while HIST or SEAS is drawing a fundamental, so a bare `SEAS`
         # or F8 stays on it rather than jumping back to API4.
@@ -241,46 +92,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.current_instrument = DEFAULT_INSTRUMENT
         self.go_home()
 
-        self.last_poll: PollResult | None = None
-        self.last_yahoo_sync = None
-        if lake_mode:
-            poll = False                     # the collector polls, not the window
+        self.collector_label = QtWidgets.QLabel("")
+        self.statusBar().addPermanentWidget(self.collector_label)
+        if live:
             from .lake_mode import LakeWatcher
             self.lake_watcher = LakeWatcher(self)
             self.lake_watcher.reloaded.connect(self._on_lake_reloaded)
-            self.collector_label = QtWidgets.QLabel("")
-            self.statusBar().addPermanentWidget(self.collector_label)
+            self.lake_watcher.failed.connect(self._on_reload_failed)
             self.collector_timer = QtCore.QTimer(self)
             self.collector_timer.setInterval(15_000)
             self.collector_timer.timeout.connect(self._show_collector)
             self.collector_timer.start()
             self._show_collector()
-        self.poll_timer = QtCore.QTimer(self)
-        self.poll_timer.setInterval(POLL_MINUTES * 60 * 1000)
-        self.poll_timer.timeout.connect(self.refresh_live)
-        if poll:
-            self.poll_timer.start()
-            # Once the window is on screen, so a slow board never delays
-            # the first paint.
-            QtCore.QTimer.singleShot(1500, self.refresh_live)
-
-        # Headlines on their own, faster clock. Each feed also keeps its
-        # own interval, so a tick fetches only the feeds that are due.
-        self.news_timer = QtCore.QTimer(self)
-        self.news_timer.setInterval(NEWS_MINUTES * 60 * 1000)
-        self.news_timer.timeout.connect(self.refresh_news)
-        if poll and self.news_store is not None:
-            self.news_timer.start()
-            QtCore.QTimer.singleShot(4000, self.refresh_news)
-
-        # Fundamentals: the Rhine gauge every hour (PEGELONLINE, no key) and
-        # gas storage every few hours once an AGSI+ key is set.
-        self.fund_timer = QtCore.QTimer(self)
-        self.fund_timer.setInterval(FUND_CHECK_MINUTES * 60 * 1000)
-        self.fund_timer.timeout.connect(self.refresh_fundamentals)
-        if poll and self.fund_store is not None:
-            self.fund_timer.start()
-            QtCore.QTimer.singleShot(8000, self.refresh_fundamentals)
 
     # --- construction ----------------------------------------------------
     def _build_ui(self) -> None:
@@ -305,22 +128,20 @@ class MainWindow(QtWidgets.QMainWindow):
             "DES": DesPanel(),
             "HELP": HelpPanel(),
             "DAY": IntradayPanel(settings=self.settings),
-            "NEWS": NewsPanel(self.news_store, self.news_store_error),
-            "FUND": FundamentalsPanel(self.fund_store, self.fund_store_error),
-            "SD": SupplyDemandPanel(self.fund_store, self.fund_store_error,
-                                    settings=self.settings),
+            "NEWS": NewsPanel(self.news_store),
+            "FUND": FundamentalsPanel(self.fund_store),
+            "SD": SupplyDemandPanel(self.fund_store, settings=self.settings),
         }
         # The MARKETS pages (WEI, ECO, CMDTY - markets_panels.py) and CN (amber_panels.py).
         for name, cls in AMBER_FUNCTIONS.items():
             self.panels[name] = cls()
         self.news_panel = self.panels["NEWS"]
-        self.news_panel.refresh_requested.connect(lambda: self.refresh_news(force=True))
+        self.news_panel.refresh_requested.connect(lambda: self._ask_collector())
         self.fund_panel = self.panels["FUND"]
         self.fund_panel.command_requested.connect(self.run_text)
-        self.fund_panel.sync_requested.connect(lambda: self.refresh_fundamentals(force=True))
+        self.fund_panel.sync_requested.connect(lambda: self._ask_collector())
         self.sd_panel = self.panels["SD"]
-        self.sd_panel.reimport.clicked.connect(lambda: self.refresh_fundamentals(
-            force=True, reimport=True))
+        self.sd_panel.reimport.clicked.connect(lambda: self._ask_collector({"reimport": True}))
         for panel in self.panels.values():
             self.stack.addWidget(panel)
             # A toggle or a drawing tool on a panel speaks on the command line.
@@ -340,7 +161,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.stack.addWidget(panel)
 
         self.equity_dashboard.symbol_selected.connect(self.show_equity_detail)
-        self.equity_dashboard.refresh_requested.connect(self.refresh_equities)
+        self.equity_dashboard.refresh_requested.connect(lambda: self._ask_collector())
         self.equity_detail.refresh_requested.connect(self.refresh_equity_symbol)
         self.equity_detail.range_changed.connect(self._on_equity_range)
         self.equity_detail.back_requested.connect(self.show_equity_dashboard)
@@ -413,21 +234,25 @@ class MainWindow(QtWidgets.QMainWindow):
         brand = QtWidgets.QLabel(APP_NAME.upper())
         brand.setToolTip(f"{APP_NAME} {VERSION} - {TAGLINE}, by {PUBLISHER}")
         brand.setObjectName("brand")
-        coverage = self.store.coverage()
-        total = int(coverage["rows"].sum()) if not coverage.empty else 0
-        last = coverage["last_date"].max() if not coverage.empty else "--"
-        detail = QtWidgets.QLabel(
-            f"{len(coverage)} instruments   {total:,} curve points   through {last}")
-        detail.setStyleSheet(f"color: {MUTED};")
+        self.coverage_label = QtWidgets.QLabel()
+        self.coverage_label.setStyleSheet(f"color: {MUTED};")
+        self._show_coverage()
 
         row.addWidget(mark)
         row.addSpacing(6)
         row.addWidget(brand)
         row.addSpacing(16)
-        row.addWidget(detail)
+        row.addWidget(self.coverage_label)
         row.addStretch()
         banner.setStyleSheet(f"background-color: #101317; border-bottom: 1px solid #2a2e35;")
         return banner
+
+    def _show_coverage(self) -> None:
+        coverage = self.store.coverage()
+        total = int(coverage["rows"].sum()) if not coverage.empty else 0
+        last = f"{coverage['last_date'].max():%Y-%m-%d}" if not coverage.empty else "--"
+        self.coverage_label.setText(
+            f"{len(coverage)} instruments   {total:,} curve points   through {last}")
 
     def _build_command_bar(self) -> QtWidgets.QWidget:
         bar = QtWidgets.QWidget()
@@ -634,11 +459,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # --- function strip ---------------------------------------------------
     def _on_nav(self, key: str) -> None:
-        if key == "HOME":
-            self.go_home()
-        elif key == "BACK":
-            self.go_back()
-        elif key == "EQ":
+        if key == "EQ":
             self.show_equity_dashboard()
         elif key == "EQD":
             self.show_equity_detail(self.current_symbol)
@@ -696,10 +517,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.navbar.set_instrument(listed_key(self.current_instrument))
         self.navbar.set_symbol(self.current_symbol)
 
-    def _sync_refreshing(self) -> None:
-        self.navbar.set_refreshing(self._thread is not None
-                                   or self._equity_thread is not None)
-
     def go_back(self) -> None:
         # Esc first cancels a half-made drawing or an active chart tool.
         current = self.stack.currentWidget()
@@ -729,7 +546,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         function = command.function
         if function == "REFRESH":
-            self.refresh_live()
+            self._ask_collector()
             return
 
         # QUAD tiles four panes in the terminal build. The desktop answers
@@ -756,10 +573,6 @@ class MainWindow(QtWidgets.QMainWindow):
             if function not in FUNDAMENTAL_FUNCTIONS:
                 self.set_status(f"{key} is a fundamental series - HIST, SEAS or FUND "
                                 f"draw it, not {function}", error=True)
-                return
-            if self.fund_store is None:
-                self.set_status(self.fund_store_error or "fundamentals unavailable",
-                                error=True)
                 return
             store = FundamentalView.for_command(self.fund_store, FUNDAMENTALS_BY_KEY[key],
                                                 command.args)
@@ -799,7 +612,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def run_equity_command(self, command) -> None:
         if command.function == "EQREFRESH":
             self.show_equity_dashboard()
-            self.refresh_equities()
+            self._ask_collector()
             return
 
         if command.function == "EQD" and command.symbol:
@@ -810,16 +623,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.show_equity_dashboard()
 
-    def _equity_store_ready(self) -> bool:
-        if self.equity_store is not None:
-            return True
-        self.set_status(self.equity_store_error or "equities unavailable",
-                        error=True)
-        return False
-
     def show_equity_dashboard(self) -> None:
-        if not self._equity_store_ready():
-            return
         try:
             label = self.equity_dashboard.update_view(self.equity_store)
         except Exception as exc:
@@ -829,8 +633,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.set_status(label)
 
     def show_equity_detail(self, symbol: str, range_label: str | None = None) -> None:
-        if not self._equity_store_ready():
-            return
         self.current_symbol = symbol
         self.equity_range = range_label or self.equity_range
         try:
@@ -848,168 +650,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.show_equity_detail(self.current_symbol, label)
 
     def refresh_current(self) -> None:
-        """Ctrl+R refreshes whichever section has the floor."""
-        current = self.stack.currentWidget()
-        if current is self.equity_detail:
+        """Ctrl+R: an update now - one stock in depth from its own screen."""
+        if self.stack.currentWidget() is self.equity_detail:
             self.refresh_equity_symbol(self.current_symbol)
-        elif current is self.equity_dashboard:
-            self.refresh_equities()
-        elif current is self.news_panel:
-            self.refresh_news(force=True)
-        elif current in (self.fund_panel, self.sd_panel) or (
-                self.showing_fundamental and current in (self.panels["HIST"],
-                                                         self.panels["SEAS"])):
-            self.refresh_fundamentals(force=True)
         else:
-            self.refresh_live()
-
-    def refresh_equities(self, symbols: list[str] | None = None,
-                         deep: bool = False, with_profile: bool = False) -> None:
-        if self.lake_mode:
-            self._ask_collector({"equity_symbol": symbols[0]} if symbols and len(symbols) == 1 else None)
-            return
-        if not self._equity_store_ready():
-            return
-        if self._equity_thread is not None:
-            self.set_status("equity refresh already running")
-            return
-
-        targets = symbols or list(universe.SYMBOLS)
-        self.equity_dashboard.set_busy(True)
-        self.equity_detail.set_busy(True)
-        self.set_status(f"equity refresh: {len(targets)} symbols ...")
-
-        self._equity_thread = QtCore.QThread(self)
-        self._equity_worker = EquityRefreshWorker(
-            self.equity_store, targets, deep=deep, with_profile=with_profile)
-        self._equity_worker.moveToThread(self._equity_thread)
-        self._equity_thread.started.connect(self._equity_worker.run)
-        self._equity_worker.progress.connect(self.set_status)
-        self._equity_worker.finished.connect(self._on_equity_refresh_finished)
-        self._equity_thread.start()
-        self._sync_refreshing()
+            self._ask_collector()
 
     def refresh_equity_symbol(self, symbol: str) -> None:
         """One symbol, but pulling depth and fundamentals as well."""
-        self.refresh_equities([symbol], deep=True, with_profile=True)
+        self._ask_collector({"equity_symbol": symbol})
 
-    @QtCore.Slot(object)
-    def _on_equity_refresh_finished(self, result) -> None:
-        self._equity_thread.quit()
-        self._equity_thread.wait()
-        self._equity_thread = None
-        self._sync_refreshing()
-        self.equity_dashboard.set_busy(False)
-        self.equity_detail.set_busy(False)
-
-        # Redraw whichever equity screen is showing so the new numbers
-        # land without the user having to re-issue the command.
-        current = self.stack.currentWidget()
-        if current is self.equity_dashboard:
-            self.equity_dashboard.update_view(self.equity_store)
-        elif current is self.equity_detail and self.current_symbol:
-            self.equity_detail.update_view(self.equity_store,
-                                           self.current_symbol,
-                                           self.equity_range)
-
-        failed = bool(result.errors) or not result.ok
-        self.set_status(f"equity refresh: {result.summary()}", failed)
-        self.status_label.setStyleSheet(
-            f"color: {NEGATIVE if failed else POSITIVE};")
-
-    # --- news ---------------------------------------------------------------
-    def refresh_news(self, force: bool = False) -> None:
-        """Fetch the feeds that are due - all of them with `force`."""
-        if self.lake_mode:
-            if force:
-                self._ask_collector()
-            return
-        if self.news_store is None:
-            if force:
-                self.set_status(self.news_store_error or "news unavailable", error=True)
-            return
-        if self._news_thread is not None:
-            if force:
-                self.set_status("news refresh already running")
-            return
-        self.news_panel.set_busy(True)
-        if force:
-            self.set_status("fetching headlines ...")
-        self._news_thread = QtCore.QThread(self)
-        self._news_worker = NewsRefreshWorker(self.news_store, force=force)
-        self._news_worker.moveToThread(self._news_thread)
-        self._news_thread.started.connect(self._news_worker.run)
-        self._news_worker.finished.connect(self._on_news_finished)
-        self._news_thread.start()
-
-    @QtCore.Slot(object)
-    def _on_news_finished(self, result) -> None:
-        self._news_thread.quit()
-        self._news_thread.wait()
-        self._news_thread = None
-        self.news_panel.set_busy(False)
-        failed = "refresh" in result.failures
-        if self.stack.currentWidget() is self.news_panel:
-            label = self.news_panel.reload()
-            self.set_status(f"{label}   ||   {result.summary()}", failed)
-        elif result.new or failed:
-            # Elsewhere, a quiet word in the status bar - not the command
-            # line, which belongs to the screen on show.
-            self.statusBar().showMessage(
-                f"{datetime.now():%H:%M:%S}   {result.summary()}   (F12 NEWS)", 15000)
-
-    # --- fundamentals -------------------------------------------------------
-    def refresh_fundamentals(self, force: bool = False, reimport: bool = False) -> None:
-        """Sync the fundamentals - only what is due, unless forced: the river
-        gauges (PEGELONLINE, no key) and gas storage (AGSI+, with a key)."""
-        if self.lake_mode:
-            if force or reimport:
-                self._ask_collector({"reimport": True} if reimport else None)
-            return
-        if self.fund_store is None:
-            if force:
-                self.set_status(self.fund_store_error or "fundamentals unavailable",
-                                error=True)
-            return
-        if self._fund_thread is not None:
-            if force:
-                self.set_status("fundamentals sync already running")
-            return
-        self.fund_panel.set_busy(True)
-        self.sd_panel.reimport.setEnabled(False)
-        if reimport:
-            self.set_status("re-reading every workbook in supply-demand/ (a few minutes) ...")
-        elif force:
-            self.set_status("syncing the Rhine gauge"
-                            + (" and gas storage ..." if load_api_key() else " ...")
-                            + " and checking supply-demand/")
-        self._fund_thread = QtCore.QThread(self)
-        self._fund_worker = FundSyncWorker(self.fund_store, force=force, reimport=reimport)
-        self._fund_worker.moveToThread(self._fund_thread)
-        self._fund_thread.started.connect(self._fund_worker.run)
-        self._fund_worker.finished.connect(self._on_fund_finished)
-        self._fund_thread.start()
-
-    @QtCore.Slot(object)
-    def _on_fund_finished(self, result) -> None:
-        self._fund_thread.quit()
-        self._fund_thread.wait()
-        self._fund_thread = None
-        self.fund_panel.set_busy(False)
-        self.sd_panel.reimport.setEnabled(True)
-        failed = not result.ok
-        current = self.stack.currentWidget()
-        on_fundamental = current in (self.fund_panel, self.sd_panel) or (
-            self.showing_fundamental and current in (self.panels["HIST"], self.panels["SEAS"]))
-        if on_fundamental and result.rows and self.history:
-            self.run_command(self.history[-1], remember=False)
-        if on_fundamental:
-            self.set_status(result.summary(), failed)
-        elif result.rows or failed:
-            self.statusBar().showMessage(
-                f"{datetime.now():%H:%M:%S}   {result.summary()}   (F8 FUND)", 15000)
-
-    # --- lake mode: the collector updates, the window reads -----------------
+    # --- the collector updates, the window reads ----------------------------
     def _ask_collector(self, what: dict | None = None) -> None:
         from .. import collector
         if not collector.is_running():
@@ -1032,6 +683,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 return "--"
         if not running:
             text, colour = "COLLECTOR STOPPED - Ctrl+R starts it", NEGATIVE
+        elif stuck := collector.stuck_since(st):
+            text, colour = (f"COLLECTOR STUCK since {local(stuck)} - data may be old, "
+                            "restart the computer"), NEGATIVE
         elif st.get("status") == "updating":
             text, colour = f"updating since {local(st.get('cycle_started'))}", ACCENT
         else:
@@ -1039,9 +693,13 @@ class MainWindow(QtWidgets.QMainWindow):
             text = (f"data {local(st.get('cycle_finished'))}  next {local(st.get('next_cycle'))}"
                     + (f"  ({len(fails)} source{'s' if len(fails) > 1 else ''} failed)" if fails else ""))
             colour = NEGATIVE if fails else MUTED
+        self.navbar.set_refreshing(running and st.get("status") == "updating")
         self.collector_label.setText(text + "  ")
         self.collector_label.setStyleSheet(f"color: {colour};")
         self.collector_label.setToolTip("\n".join(f"{k}: {v}" for k, v in (st.get("results") or {}).items()))
+
+    def _on_reload_failed(self, reason: str) -> None:
+        self.set_status(f"new data could not be loaded, trying again: {reason}", error=True)
 
     @QtCore.Slot(object)
     def _on_lake_reloaded(self, cons) -> None:
@@ -1062,6 +720,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 pass
         self.lake_watcher.done()
         self._show_collector()
+        self._show_coverage()
         # Redraw the screen on show, as a poll did in PTV3. Not remembered.
         current = self.stack.currentWidget()
         try:
@@ -1078,87 +737,9 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as exc:
             self.set_status(f"redraw after update failed: {exc}", error=True)
 
-    # --- live refresh -----------------------------------------------------
-    def refresh_live(self) -> None:
-        """Poll every board now. The timer calls this every POLL_MINUTES."""
-        if self.lake_mode:
-            self._ask_collector()
-            return
-        if self._thread is not None:
-            self.set_status("board poll already running")
-            return
-
-        self.set_status("polling eSignal boards ...")
-        yahoo_due = (self.last_yahoo_sync is None
-                     or (now_utc() - self.last_yahoo_sync).total_seconds()
-                     >= YAHOO_SYNC_MINUTES * 60)
-        self._thread = QtCore.QThread(self)
-        self._worker = RefreshWorker(self.store, with_yahoo=yahoo_due, others={
-            "fundamentals": self.fund_store, "news": self.news_store,
-            "equities": self.equity_store})
-        self._worker.moveToThread(self._thread)
-        self._thread.started.connect(self._worker.run)
-        self._worker.progress.connect(self.set_status)
-        self._worker.finished.connect(self._on_refresh_finished)
-        self._thread.start()
-        self._sync_refreshing()
-
-    @QtCore.Slot(object, object, object, object, object)
-    def _on_refresh_finished(self, result, yahoo=None, prices=None, worldbank=None,
-                             after=None) -> None:
-        self._thread.quit()
-        self._thread.wait()
-        self._thread = None
-        self._sync_refreshing()
-        self.last_poll = result
-        if yahoo is not None:
-            self.last_yahoo_sync = now_utc()
-
-        # Redraw the commodity screen on show so a 15-minute poll lands
-        # without the user re-issuing the command. Not remembered: a timer
-        # tick must not grow the back-stack.
-        current = self.stack.currentWidget()
-        if current in self.panels.values() and self.history:
-            self.run_command(self.history[-1], remember=False)
-
-        failed = bool(result.failures) or any(
-            r.get("locked") or r.get("error") for r in result.exports.values())
-        message = (result.summary() if result.closed
-                   else f"eSignal: {result.summary()}")
-        if yahoo is not None:
-            failed = failed or bool(yahoo.failures or yahoo.refused)
-            message += f"   ||   {yahoo.summary()}"
-        if prices is not None and prices.summary():
-            # Individual misses (a contract Yahoo has no bars for) are
-            # shown in the summary; only a failed poll as a whole is red.
-            failed = failed or "poll" in prices.failures
-            message += f"   ||   {prices.summary()}"
-        if worldbank is not None and worldbank.summary():
-            # Quiet unless a new month arrived or the check failed.
-            failed = failed or bool(worldbank.failures or worldbank.refused)
-            message += f"   ||   {worldbank.summary()}"
-        if after is not None and after.summary():
-            message += f"   ||   {after.summary()}"
-        self.set_status(message, failed)
-        self.status_label.setStyleSheet(
-            f"color: {NEGATIVE if failed else POSITIVE};")
-
     def closeEvent(self, event) -> None:
-        self.poll_timer.stop()
-        self.news_timer.stop()
-        self.fund_timer.stop()
-        for thread in (self._thread, self._equity_thread, self._news_thread,
-                       self._fund_thread):
-            if thread is not None:
-                thread.quit()
-                thread.wait(3000)
-        self.store.close()
-        if self.equity_store is not None:
-            self.equity_store.close()
-        if self.news_store is not None:
-            self.news_store.close()
-        if self.fund_store is not None:
-            self.fund_store.close()
+        for store in (self.store, self.equity_store, self.news_store, self.fund_store):
+            store.close()
         super().closeEvent(event)
 
 
@@ -1194,7 +775,7 @@ def main() -> int:
     from .. import collector
     from .lake_mode import build_stores
     collector.start_detached()
-    window = MainWindow(lake_mode=True, **build_stores())
+    window = MainWindow(**build_stores(), live=True)
     window.show()
     window.command_input.setFocus()
     return app.exec()

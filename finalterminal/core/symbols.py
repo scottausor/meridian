@@ -47,10 +47,6 @@ class Instrument:
     tonne_currency: str = ""
 
     @property
-    def is_coal(self) -> bool:
-        return self.asset_class == "coal"
-
-    @property
     def has_curve(self) -> bool:
         """False for front-month-only series, where CRV would be one point,
         and for a monthly reference price with no futures at all."""
@@ -317,10 +313,6 @@ def resolve(ticker: str) -> Instrument | None:
     if not ticker:
         return None
     return _ALIAS_INDEX.get(ticker.strip().upper())
-
-
-def by_asset_class(asset_class: str) -> list[Instrument]:
-    return [i for i in INSTRUMENTS if i.asset_class == asset_class]
 
 
 def monthly_instruments() -> list[Instrument]:

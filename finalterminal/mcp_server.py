@@ -156,7 +156,10 @@ def search_news(text: str | None = None, topic: str | None = None, days: int = 7
                 limit: int = 50) -> str:
     """Commodity headlines, newest first. topic: Coal, Oil, Gas & LNG, Power & carbon, Metals,
     Precious, Agriculture, Shipping, Mining, Macro, China, Geopolitics."""
-    return _out(agents.news(text, topic, days, limit, db=db()), limit)
+    try:
+        return _out(agents.news(text, topic, days, limit, db=db()), limit)
+    except ValueError as exc:               # an unknown topic, with the list of them
+        return str(exc)
 
 
 _READONLY = re.compile(r"^\s*(select|with|describe|show|summarize|from|pivot|unpivot)\b", re.I)

@@ -27,8 +27,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
-import sqlite3
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,12 +48,6 @@ DATABASES = {
     "bloomberg/raw.duckdb": "bloomberg/raw.duckdb",
 }
 # Plain files copied as they are (never rewritten by PTV3 or only rarely).
-FILES = {
-    "terminal.db": "terminal.db",              # legacy SQLite snapshots
-    "chart_drawings.json": "chart_drawings.json",
-}
-
-
 @dataclass
 class TableCheck:
     table: str
@@ -229,27 +221,6 @@ def delta_sync(name: str, ptv3_data: Path = PTV3_DATA, dest_data: Path = DATA_DI
             con.close()
     report.seconds = time.time() - t0
     return report
-
-
-def copy_files(ptv3_data: Path = PTV3_DATA, dest_data: Path = DATA_DIR) -> dict[str, str]:
-    out = {}
-    for src_name, dst_name in FILES.items():
-        src, dst = ptv3_data / src_name, dest_data / dst_name
-        if not src.exists():
-            out[src_name] = "absent"
-        elif dst.exists():
-            out[src_name] = "kept (already here)"
-        else:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if src.suffix == ".db":
-                # SQLite: use its backup API so a half-written page is never copied
-                with sqlite3.connect(f"file:{src.as_posix()}?mode=ro", uri=True) as s, \
-                        sqlite3.connect(dst) as d:
-                    s.backup(d)
-            else:
-                shutil.copy2(src, dst)
-            out[src_name] = "copied"
-    return out
 
 
 def run(mode: str = "delta", names: list[str] | None = None) -> list[ImportReport]:

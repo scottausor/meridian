@@ -13,7 +13,6 @@ inserts only genuinely new rows and never duplicates the archive.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 from pathlib import Path
 
 import duckdb
@@ -510,14 +509,6 @@ class Store:
             [instrument, rank],
         ).df()
 
-    def latest_board(self, instrument: str) -> pd.DataFrame:
-        return self.conn.execute(
-            "SELECT * FROM quotes WHERE instrument = ? AND scraped_at = ("
-            "  SELECT max(scraped_at) FROM quotes WHERE instrument = ?) "
-            "ORDER BY contract_month",
-            [instrument, instrument],
-        ).df()
-
     def coverage(self) -> pd.DataFrame:
         """Per-instrument summary shown on the terminal's status screen."""
         return self.conn.execute(
@@ -555,15 +546,6 @@ def open_store(path: Path | str | None = None, read_only: bool = False) -> Store
         if "another process" in message or "being used" in message:
             raise StoreLockedError(str(exc)) from exc
         raise
-
-
-@contextmanager
-def store_session(path: Path | str | None = None, read_only: bool = False):
-    store = open_store(path, read_only=read_only)
-    try:
-        yield store
-    finally:
-        store.close()
 
 
 class LakeStore(Store):

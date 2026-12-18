@@ -136,28 +136,13 @@ def upsert(key: str, days: pd.DataFrame, directory: Path | None = None) -> dict:
     return {"path": path, "written": True, "appended": 0, "rewritten": True}
 
 
-def export_day(store, key: str, day, directory: Path | None = None) -> dict:
-    """The store's curve for one day into the file - or, when the file does
-    not exist yet, the instrument's whole history."""
-    path = path_for(key, directory)
-    if not path.exists():
-        history = store.curve_history(key)
-        if history.empty:
-            return {"path": path, "written": False, "appended": 0, "rewritten": False}
-        write(key, history, directory)
-        return {"path": path, "written": True, "appended": 0, "rewritten": True}
-    curve = store.curve_on(key, day)
-    if curve.empty:
-        return {"path": path, "written": False, "appended": 0, "rewritten": False}
-    return upsert(key, curve, directory)
-
-
 def sync(store, key: str, directory: Path | None = None, day=None) -> dict:
     """Bring the file level with the store: the whole history if the file
     is new, otherwise every day the store has past the file's last row and
     any day of its last week that differs - so a day added or corrected
     while the file was open in Excel is caught up by a later poll - and
-    `day` itself, however old, rewritten if the file already had it.
+    `day` itself, however old, rewritten if the file already had it - or
+    taken out if the store no longer has it (a holiday recorded by mistake).
 
     Returns {"path", "written", "appended", "rewritten", "locked", "error"}.
     """
@@ -176,6 +161,12 @@ def sync(store, key: str, directory: Path | None = None, day=None) -> dict:
         days = _stale_days(path, store.curve_history(key, start=start))
         if day is not None and start is not None and pd.Timestamp(day) < start:
             days = pd.concat([store.curve_on(key, day), days])
+        if day is not None and store.curve_on(key, day).empty:
+            existing = read(path)
+            kept = existing[existing["date"] != pd.Timestamp(day)]
+            if len(kept) < len(existing):
+                write(key, kept, directory)
+                result.update(written=True, rewritten=True)
         if days.empty:
             return result
         result.update(upsert(key, days, directory))

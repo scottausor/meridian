@@ -10,18 +10,15 @@ thread, so the window never freezes while a page fetches.
 from __future__ import annotations
 
 import html
-import math
 import webbrowser
 
 import numpy as np
 import pandas as pd
-import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
-from .charts import to_epoch
 from .models import Column, FrameModel, make_table
 from .panels import Panel, _split
-from .theme import ACCENT, BAND, MUTED, NEGATIVE, POSITIVE, SECONDARY, TEXT
+from .theme import ACCENT, MUTED, NEGATIVE, SECONDARY, TEXT
 
 
 # --- background loading ---------------------------------------------------------
@@ -97,13 +94,6 @@ class AmberPanel(Panel):
         raise NotImplementedError
 
 
-def _nan(v) -> float:
-    try:
-        return float("nan") if v is None else float(v)
-    except (TypeError, ValueError):
-        return float("nan")
-
-
 # --- CN -----------------------------------------------------------------------------
 class CompanyNewsPanel(AmberPanel):
     title = "CN - Company news"
@@ -177,9 +167,3 @@ AMBER_FUNCTIONS = {
     "WEI": WorldPanel, "ECO": EcoPanel, "CMDTY": CommodityPanel, "CN": CompanyNewsPanel,
 }
 MARKETS_PAGES = ("WEI", "ECO", "CMDTY")
-AMBER_HELP = {
-    "WEI": "World markets by section - indices, futures, FX, yields, crypto - with chart and news",
-    "ECO": "Economic calendar for the next 7 days, the market's chart and macro news",
-    "CMDTY": "Commodity futures by section (energy, metals, grains ...) with chart and news; CFTC COT; EIA",
-    "CN": "Company news with preview: CN NVDA (also EQ NVDA CN)",
-}

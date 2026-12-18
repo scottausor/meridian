@@ -20,7 +20,6 @@ from dataclasses import dataclass
 import pandas as pd
 
 from ..core.config import load_yaml
-from ..core.symbols import INSTRUMENTS_BY_KEY
 from ..core.units import cv_adjust
 
 

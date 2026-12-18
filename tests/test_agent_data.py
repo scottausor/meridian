@@ -5,7 +5,7 @@ tools and the curve files. One check per fault found on 2026-12-18.
 """
 import sys
 import tempfile
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,8 +14,9 @@ sys.path.insert(0, str(ROOT))
 import duckdb
 import pandas as pd
 
-from finalterminal import agents, markets, mcp_server
-from finalterminal.data import curve_files, lake
+from finalterminal import collector, markets, mcp_server
+from finalterminal.core.holidays import holiday
+from finalterminal.data import boards, curve_files, lake
 from finalterminal.data.store import Store
 from finalterminal.equities.store import EquityStore
 
@@ -57,6 +58,18 @@ try:
           got == {"CT=F": len(DAYS), "KC=F": len(DAYS), "GC=F": len(DAYS)}, str(got))
     q = markets._read(TMP / "lake/markets/quotes.parquet").set_index("symbol")
     check("the new bar is still used", q.loc["CT=F", "last"] == 105.0 and round(q.loc["CT=F", "chg_1d"], 6) == 5.0)
+    # Crypto trades at weekends: 1W is 7 bars back, 1M 30. Each bar is 1 more.
+    every = pd.date_range("2026-01-01", "2026-12-18")
+    markets._download = lambda t, p: pd.concat([
+        bars("BTC-USD", every).assign(close=[float(i) for i in range(1, len(every) + 1)]),
+        bars("KC=F", DAYS).assign(close=[float(i) for i in range(1, len(DAYS) + 1)])])
+    markets.update_prices(TMP / "crypto", full=True)
+    q = markets._read(TMP / "crypto/markets/quotes.parquet").set_index("symbol")
+    n, m = len(every), len(DAYS)
+    check("crypto's week and month are 7 and 30 days", abs(q.loc["BTC-USD", "chg_1w"] - 100 * (n / (n - 7) - 1)) < 1e-9
+          and abs(q.loc["BTC-USD", "chg_1m"] - 100 * (n / (n - 30) - 1)) < 1e-9)
+    check("a future's stay 5 and 21 sessions", abs(q.loc["KC=F", "chg_1w"] - 100 * (m / (m - 5) - 1)) < 1e-9
+          and abs(q.loc["KC=F", "chg_1m"] - 100 * (m / (m - 21) - 1)) < 1e-9)
     # A provisional bar that Yahoo withdraws goes.
     markets._download = lambda t, p: bars("KC=F", DAYS.delete(-2))
     markets.update_prices(TMP / "lake", full=True)
@@ -77,6 +90,14 @@ check("a revised close, same rows and dates, is published",
       .fetchone()[0] == 283.92)
 check("unchanged bars are not written again",
       "equities/equity_bars.parquet" not in lake.publish(equities=eq.conn, lake=TMP / "eqlake").written)
+
+noisy = frame.assign(adj_close=275.02 * (1 + 1e-9), close=[275.02, 275.02, 283.92])
+before = eq.conn.execute("SELECT rowid, * FROM equity_bars ORDER BY date").fetchall()
+eq.upsert_bars(noisy)
+check("bars already stored are not rewritten (the file stops growing)",
+      eq.conn.execute("SELECT rowid, * FROM equity_bars ORDER BY date").fetchall() == before)
+more = bars("IBM", DAYS[-1:] + pd.Timedelta(days=3), 280.0).assign(adj_close=280.0)
+check("a new bar is added", eq.upsert_bars(pd.concat([noisy, more])) == 1 and eq.count("equity_bars") == 4)
 
 print("\nMCP tools")
 con = duckdb.connect()
@@ -101,6 +122,15 @@ check("ORDER BY and WITH survive the limit",
 check("DESCRIBE and SUMMARIZE still work",
       all("last" in mcp_server.query(f"{w} daily_changes") for w in ("DESCRIBE", "SUMMARIZE")))
 check("an error is reported, not raised", mcp_server.query("SELECT nope FROM daily_changes").startswith("SQL error"))
+con.execute("CREATE TABLE news AS SELECT now()::TIMESTAMP AS published_at, now()::TIMESTAMP AS fetched_at, "
+            "'src' AS source, title, topics, '' AS link, '' AS summary FROM (VALUES "
+            "('lng', ',OIL,GAS,'), ('wheat', ',AGS,'), ('war', ',GEO,'), ('grid', ',POWER,'), ('none', ',')) v(title, topics)")
+got = {t: [x.split(",")[2] for x in mcp_server.search_news(topic=t).splitlines()[1:]]
+       for t in ("Gas & LNG", "Agriculture", "Geopolitics", "Power & carbon", "gas", "Oil", "Shipping")}
+check("every topic name the tool lists finds its stories",
+      got == {"Gas & LNG": ["lng"], "Agriculture": ["wheat"], "Geopolitics": ["war"],
+              "Power & carbon": ["grid"], "gas": ["lng"], "Oil": ["lng"], "Shipping": []}, str(got))
+check("an unknown topic says which exist", "Gas & LNG" in mcp_server.search_news(topic="bananas"))
 check("a write is refused", mcp_server.query("DROP VIEW daily_changes").startswith("Only a single"))
 mcp_server._db = None
 
@@ -145,6 +175,50 @@ put("2026-12-01", 20.5, 21.5)
 check("an older day is rewritten when named",
       curve_files.sync(store, "JKM", files, day=date(2026, 12, 1))["rewritten"]
       and curve_files.read("JKM", files)["last"].iloc[0] == 20.5)
+
+put("2026-12-17", 21.0, 22.0)
+curve_files.sync(store, "JKM", files)
+store.conn.execute("DELETE FROM curve_history WHERE instrument = 'JKM' AND date = '2026-12-17'")
+curve_files.sync(store, "JKM", files, day=date(2026, 12, 17))
+check("a day taken out of the store leaves the file",
+      "2026-12-17" not in curve_files.read("JKM", files)["date"].astype(str).str[:10].tolist())
+
+print("\nExchange holidays")
+closed = {k: [d.isoformat() for d in pd.bdate_range("2026-11-20", "2027-01-20").date if holiday(k, d)]
+          for k in ("WTI", "TTF", "BRN", "CU", "TIO")}
+check("US boards: Thanksgiving, Christmas, New Year, Martin Luther King",
+      closed["WTI"] == closed["TTF"] == ["2026-11-26", "2026-12-25", "2027-01-01", "2027-01-18"], str(closed["WTI"]))
+check("ICE Europe: Christmas and New Year", closed["BRN"] == ["2026-12-25", "2027-01-01"])
+check("LME: and Boxing Day, on the Monday", closed["CU"] == ["2026-12-25", "2026-12-28", "2027-01-01"])
+check("SGX trades Christmas", closed["TIO"] == ["2027-01-01"])
+check("Good Friday follows Easter", holiday("BRN", date(2027, 3, 26)) == "Good Friday"
+      and not holiday("BRN", date(2027, 3, 25)))
+
+
+def poll(day, hour=9):
+    at = datetime(2026, 12, day, hour)
+    board = pd.DataFrame({"description": "T", "symbol": ["T F27", "T G27"], "month": ["Jan'27", "Feb'27"],
+                          "last": [60.0, 61.0], "change": [None, None], "chg_pct": None, "open": None,
+                          "high": None, "low": None, "time": "13:00:00"})
+    store.add_quotes("WTI", board, source="esignal", scraped_at=at)
+    return boards.record_opens(store, "WTI", at)
+
+
+shut, open_ = poll(25), poll(24)
+check("nothing is recorded on Christmas Day", not shut.recorded and "Christmas" in shut.reason, shut.reason)
+check("the day before is", open_.recorded == 2, str(open_))
+
+print("\nThe collector's light")
+now = datetime(2026, 12, 18, 12, tzinfo=timezone.utc)
+ago = lambda m: (now - timedelta(minutes=m)).isoformat()
+check("an update running for 3 minutes is fine",
+      not collector.stuck_since({"status": "updating", "cycle_started": ago(3)}, now))
+check("one running for 16 is stuck",
+      collector.stuck_since({"status": "updating", "cycle_started": ago(16)}, now) == ago(16))
+check("idle until the next update is fine, however long ago the last began",
+      not collector.stuck_since({"status": "idle", "cycle_started": ago(40), "next_cycle": ago(-2)}, now))
+check("an update 20 minutes overdue is stuck", bool(collector.stuck_since({"status": "idle", "next_cycle": ago(20)}, now)))
+check("no state yet is not stuck", collector.stuck_since({}, now) is None)
 
 print("\n" + "=" * 60)
 print(f"{len(PASS)} passed, {len(FAIL)} failed")

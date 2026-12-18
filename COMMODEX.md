@@ -6,14 +6,11 @@ top of the data assets already in this project.
 ```
 RunCommodex.bat                 launch the desktop app
 python -m commodex gui          same thing
-python -m commodex tui          the in-terminal version instead
 python -m commodex status       what the store holds
 python -m commodex migrate      sync DuckDB to the Excel workbooks + SQLite
                                 (re-run after updating a workbook)
 python -m commodex refresh      poll the eSignal boards once (the app polls
                                 at start-up and every 15 minutes)
-python -m commodex render "API4 CRV GO"
-                                print one TUI screen to stdout (no TTY needed)
 python -m commodex eq ...       the equities section - see EQUITIES.md
 ```
 
@@ -23,18 +20,10 @@ python -m commodex eq ...       the equities section - see EQUITIES.md
 > document changes because of it — commodity tickers, screens and
 > aliases behave exactly as they did. See **[EQUITIES.md](EQUITIES.md)**.
 
-## Two front-ends, one engine
+## One engine
 
-`core/`, `data/` and `analytics/` contain no UI code at all, so both
-front-ends are thin views over the same numbers:
-
-| | `desktop/` (PySide6) | `ui/` (Textual) |
-|---|---|---|
-| Charts | pyqtgraph - antialiased vectors, scroll-zoom, drag-pan, crosshair that snaps to real observations | plotext braille, ~2x4 subpixels per character cell |
-| Use it for | day-to-day work, reading curve shape properly | quick checks, remote sessions, anywhere without a display |
-
-The desktop app is the default. Both parse the same command grammar and
-answer to the same F-keys, so nothing has to be relearned between them.
+`core/`, `data/` and `analytics/` contain no UI code at all; `desktop/`
+(PySide6) is a thin view over them.
 
 Dock the watchlist with `Ctrl+M` and drag it onto a second monitor if
 you want it always visible.
@@ -659,7 +648,6 @@ commodex/
                (own store: data/fundamentals.duckdb)
   desktop/     PySide6 app: charts, models, panels, theme, branding
     assets/    the logo: SVG sources, PNGs and commodex.ico (make_icons.py)
-  ui/          Textual app: views, plotext charts
   config/      freight.yaml, specs.yaml, news.yaml (0ld/power.yaml: never wired)
 ```
 
