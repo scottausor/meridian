@@ -576,7 +576,7 @@ def poll_boards(store, instruments=None, connectors=None, now=None,
         day = (capture.trade_date if capture is not None
                and (capture.recorded or capture.rolled) else None)
         # New days appended, a re-positioned day rewritten; a file left
-        # open in Excel catches up on the next poll.
+        # open in Excel catches up on a later poll (sync compares a week).
         result.exports[key] = curve_files.sync(store, key, directory, day=day)
     result.finished_at = now_utc()
     return result

@@ -30,6 +30,8 @@ python tests/test_metals_ags.py      the eSignal metals and ags boards, one
                                     instrument per market (Yahoo + board)
 python tests/test_bloomberg.py       the Bloomberg backfill and the curve
                                     files the eSignal capture extends
+python tests/test_agent_data.py       the lake, WEI/CMDTY histories, the MCP
+                                    tools and the curve files catching up
 python tests/test_worldbank.py       phosphate rock from the World Bank:
                                     the Pink Sheet, sync, monthly screens
 python tests/test_sd.py              supply & demand: the trade workbooks,

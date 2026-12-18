@@ -86,7 +86,7 @@ def _read(dest: Path) -> pd.DataFrame:
 
 
 def update_prices(lake: Path, full: bool = False) -> str:
-    """History (10y when `full` or missing, else the last 5 days merged in) and quotes."""
+    """History (10y when `full` or missing, else the last 5 days; merged in) and quotes."""
     out = lake / "markets"
     hist_path = out / "history.parquet"
     tickers = all_tickers()
@@ -95,8 +95,12 @@ def update_prices(lake: Path, full: bool = False) -> str:
     fresh = _download(tickers, "10y" if full else "5d")
     if fresh.empty:
         raise RuntimeError("Yahoo returned no prices")
-    if not full:
-        cut = fresh.groupby("symbol")["date"].min()
+    if not history.empty:
+        # Always merged, never replaced: Yahoo at times answers a 10-year request
+        # with one bar, or leaves a ticker out (Cotton, 2026-12-18). Only the last
+        # days, where a provisional bar can be withdrawn, follow the download.
+        cut = fresh.groupby("symbol")["date"].min().clip(
+            lower=fresh["date"].max() - pd.Timedelta(days=7))
         newer = history["date"] >= history["symbol"].map(cut)
         keep = history[~newer.fillna(False).astype(bool)]
         fresh = pd.concat([keep, fresh], ignore_index=True)

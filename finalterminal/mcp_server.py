@@ -42,12 +42,18 @@ def db() -> duckdb.DuckDBPyConnection:
     return _db.cursor()
 
 
-def _out(df, max_rows: int = 500) -> str:
-    max_rows = max(1, min(int(max_rows), MAX_ROWS))
+def _limit(max_rows: int) -> int:
+    return max(1, min(int(max_rows), MAX_ROWS))
+
+
+def _out(df, max_rows: int = 500, latest: bool = False) -> str:
+    """`latest` keeps the end of the table: for series in date order."""
+    max_rows = _limit(max_rows)
     note = ""
     if len(df) > max_rows:
-        note = f"\n[{len(df)} rows; showing the first {max_rows} - narrow the query or raise max_rows]"
-        df = df.head(max_rows)
+        which = "latest" if latest else "first"
+        note = f"\n[{len(df)} rows; showing the {which} {max_rows} - narrow the query or raise max_rows]"
+        df = df.tail(max_rows) if latest else df.head(max_rows)
     if df.empty:
         return "(no rows)"
     return df.to_csv(index=False, float_format="%.6g") + note
@@ -85,11 +91,11 @@ def get_curve(instrument: str, date: str | None = None) -> str:
 def get_history(instrument: str, tenor: int = 0, start: str | None = None,
                 end: str | None = None, max_rows: int = 2000) -> str:
     """Daily history of one tenor (0 = Spot/front, 1 = Month+1 ...) with day-on-day change.
-    Dates YYYY-MM-DD."""
+    Dates YYYY-MM-DD. Past max_rows, the most recent days are kept."""
     df = agents.history(instrument, tenor, start, db=db())
     if end:
         df = df[df["date"] <= end]
-    return _out(df, max_rows)
+    return _out(df, max_rows, latest=True)
 
 
 @mcp.tool()
@@ -142,7 +148,7 @@ def trade_flows(dataset: str = "coal", reporter: str | None = None, flow: str = 
         sql += " AND partner ILIKE ?"; params.append(partner)
     if start:
         sql += " AND period >= ?"; params.append(start)
-    return _out(db().execute(sql + " ORDER BY period, partner, product", params).df(), max_rows)
+    return _out(db().execute(sql + " ORDER BY period, partner, product", params).df(), max_rows, latest=True)
 
 
 @mcp.tool()
@@ -164,7 +170,13 @@ def query(sql: str, max_rows: int = 500) -> str:
     if not _READONLY.match(sql) or ";" in sql.strip().rstrip(";"):
         return "Only a single SELECT / WITH / DESCRIBE / SHOW / SUMMARIZE statement is allowed."
     try:
-        return _out(db().execute(sql.strip().rstrip(";")).df(), max_rows)
+        # One row past the limit is enough to know there are more: the whole
+        # intraday table took 5 GB to load.
+        limit = _limit(max_rows)
+        df = db().sql(sql.strip().rstrip(";")).limit(limit + 1).df()
+        more = len(df) > limit
+        return _out(df.head(limit), limit) + (
+            f"\n[more rows; showing the first {limit} - narrow the query or raise max_rows]" if more else "")
     except duckdb.Error as exc:
         return f"SQL error: {exc}"
 

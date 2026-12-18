@@ -199,7 +199,8 @@ def publish_news(con, pub: _Publisher) -> None:
 
 def publish_equities(con, pub: _Publisher) -> None:
     pub.one(con, "equities/equity_bars.parquet",
-            "SELECT count(*), max(date) FROM equity_bars",
+            "SELECT count(*), max(date), round(sum(close), 4), round(sum(adj_close), 4) "
+            "FROM equity_bars",
             "SELECT * FROM equity_bars ORDER BY symbol, interval, date")
     for t in ("equity_quotes", "equity_profile"):
         _whole(con, pub, t)

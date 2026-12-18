@@ -31,6 +31,9 @@ from ..core.config import CURVES_DIR
 from ..core.tenor import maturity_label, maturity_rank
 
 
+RECHECK_DAYS = 7          # how far back a sync compares the file with the store
+
+
 def path_for(key: str, directory: Path | None = None) -> Path:
     return Path(directory or CURVES_DIR) / f"{key}FutureCurves.csv"
 
@@ -79,15 +82,29 @@ def _header(path: Path) -> list[str]:
         return next(csv.reader(fh), [])
 
 
-def _last_date(path: Path) -> str | None:
+def _tail(path: Path) -> list[str]:
+    """The file's last rows as text (the header left out)."""
     with path.open("rb") as fh:
         fh.seek(0, 2)
         size = fh.tell()
         fh.seek(max(0, size - 65536))
         lines = fh.read().decode("utf-8").strip().splitlines()
-    if len(lines) < 2 and size <= 65536:
-        return None
+    return lines[1:]        # the header, or a row cut by the seek
+
+
+def _last_date(path: Path) -> str | None:
+    lines = _tail(path)
     return lines[-1].split(",", 1)[0] if lines else None
+
+
+def _stale_days(path: Path, recent: pd.DataFrame) -> pd.DataFrame:
+    """The days of `recent` whose row in the file is missing or different."""
+    if recent.empty:
+        return recent
+    rows = _wide(recent, len(_header(path)) - 1).to_csv(
+        header=False, float_format="%.10g").splitlines()
+    stale = {r.split(",", 1)[0] for r in set(rows) - set(_tail(path))}
+    return recent[pd.to_datetime(recent["date"]).dt.strftime("%Y-%m-%d").isin(stale)]
 
 
 def upsert(key: str, days: pd.DataFrame, directory: Path | None = None) -> dict:
@@ -137,9 +154,10 @@ def export_day(store, key: str, day, directory: Path | None = None) -> dict:
 
 def sync(store, key: str, directory: Path | None = None, day=None) -> dict:
     """Bring the file level with the store: the whole history if the file
-    is new, otherwise every day the store has past the file's last row -
-    days missed while the file was open in Excel included - and `day`
-    itself rewritten if the file already had it.
+    is new, otherwise every day the store has past the file's last row and
+    any day of its last week that differs - so a day added or corrected
+    while the file was open in Excel is caught up by a later poll - and
+    `day` itself, however old, rewritten if the file already had it.
 
     Returns {"path", "written", "appended", "rewritten", "locked", "error"}.
     """
@@ -154,9 +172,9 @@ def sync(store, key: str, directory: Path | None = None, day=None) -> dict:
                 result.update(written=True, rewritten=True)
             return result
         last = _last_date(path)
-        start = (pd.Timestamp(last) + pd.Timedelta(days=1)) if last else None
-        days = store.curve_history(key, start=start)
-        if day is not None and last is not None and pd.Timestamp(day) <= pd.Timestamp(last):
+        start = (pd.Timestamp(last) - pd.Timedelta(days=RECHECK_DAYS)) if last else None
+        days = _stale_days(path, store.curve_history(key, start=start))
+        if day is not None and start is not None and pd.Timestamp(day) < start:
             days = pd.concat([store.curve_on(key, day), days])
         if days.empty:
             return result
